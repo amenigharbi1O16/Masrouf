@@ -240,7 +240,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
   return (
     // Fenêtre modale transparente superposée plein écran (sans animation native car animée manuellement par `Animated`)
     <Modal transparent visible animationType="none" onRequestClose={close} statusBarTranslucent>
-      <View style={StyleSheet.absoluteFill}>
+      <View style={[StyleSheet.absoluteFill, { direction: 'ltr' }]}>
         {/* Voile sombre d'arrière-plan vert forêt (opacité 0 -> 0.25) : un clic dessus referme le tiroir */}
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.forest, opacity: fade }]}

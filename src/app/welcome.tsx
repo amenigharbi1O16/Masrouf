@@ -387,7 +387,7 @@ export default function WelcomeScreen() {
 
             {/* Lien secondaire centré permettant aux membres existants d'aller directement sur `/login` */}
             <TouchableOpacity
-              style={styles.loginLink}
+              style={[styles.loginLink, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
               onPress={() => router.replace('/login')}
               activeOpacity={0.7}
             >
@@ -513,7 +513,7 @@ export default function WelcomeScreen() {
           </View>
 
           {/* Indicateurs visuels de progression (3 points, le point actif s'allonge à 24px et prend la couleur du slide) */}
-          <View style={styles.dotsRow}>
+          <View style={[styles.dotsRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
             {slides.map((_, idx) => (
               <View
                 key={idx}
@@ -541,7 +541,7 @@ export default function WelcomeScreen() {
 
             {/* Raccourci direct vers `/login` pour les utilisateurs déjà inscrits */}
             <TouchableOpacity
-              style={styles.loginLink}
+              style={[styles.loginLink, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
               onPress={() => router.replace('/login')}
               activeOpacity={0.7}
             >
@@ -702,11 +702,24 @@ export default function WelcomeScreen() {
             onPress={() => handleSelectAccount('family')}
             activeOpacity={0.85}
           >
-            {/* Ruban flottant bleu roi en haut à droite mettant en valeur l'expérience familiale complète */}
-            <View style={styles.featuredRibbon}>
+            {/* Ruban flottant bleu roi adapté LTR/RTL mettant en valeur l'expérience familiale complète */}
+            <View
+              style={[
+                styles.featuredRibbon,
+                {
+                  right: isRTL ? undefined : 18,
+                  left: isRTL ? 18 : undefined,
+                  flexDirection: isRTL ? 'row-reverse' : 'row',
+                },
+              ]}
+            >
               <Ionicons name="star" size={12} color={colors.white} />
               <Text style={styles.ribbonText}>
-                {isRTL ? 'الخيار العائلي' : 'EXPÉRIENCE COMPLÈTE'}
+                {langue === 'ar'
+                  ? 'الخيار العائلي'
+                  : langue === 'en'
+                  ? 'FULL EXPERIENCE'
+                  : 'EXPÉRIENCE COMPLÈTE'}
               </Text>
             </View>
 
@@ -840,7 +853,10 @@ export default function WelcomeScreen() {
 
           {/* Lien de connexion en bas de page pour utilisateur déjà inscrit */}
           <TouchableOpacity
-            style={[styles.loginLink, { marginTop: 16 }]}
+            style={[
+              styles.loginLink,
+              { marginTop: 16, flexDirection: isRTL ? 'row-reverse' : 'row' },
+            ]}
             onPress={() => router.replace('/login')}
             activeOpacity={0.7}
           >

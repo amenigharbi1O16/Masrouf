@@ -56,6 +56,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
@@ -63,6 +64,8 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Conteneur clavier sécurisé multi-plateforme (Android / iOS / Web) + verrou directionnel LTR
+import { KeyboardModalContainer } from '@/components/KeyboardModalContainer';
 // Composants UI du thème Masrouf : `AlertBanner` (bandeaux succès/erreur), `Input` (nom et description en saisie manuelle) et `Button` (bouton d'enregistrement final).
 import { AlertBanner, Button, Input } from '@/components/ui';
 // Palette officielle (`forest`, `mint`, `coral`, `white`, `gray`, `border`) et rayons d'arrondi (`hero`, `card`) appliqués à la modale et à la palette de couleurs.
@@ -135,8 +138,12 @@ export function CustomCategoryModal({
 }: CustomCategoryModalProps) {
   // Récupération du store global SQLite (actions de persistance, base, utilisateur connecté et budget sélectionné)
   const { actions, db, me, selectedBudget } = useStore();
-  // Récupération des fonctions de traduction et du drapeau RTL pour la langue arabe
-  const { t, isRTL, traduireCategorie } = useTranslation();
+  // Récupération des fonctions de traduction, du drapeau RTL et de la langue courante
+  const { t, isRTL, langue, traduireCategorie } = useTranslation();
+
+  // Helper trilingue léger garantissant un rendu complet en FR, AR et EN
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // Onglet de formulaire actif : `'product'` pour Produits (Achats), `'expense'` pour Dépenses directes
   const [kind, setKind] = useState<CategoryKind>(initialKind);
@@ -334,15 +341,19 @@ export function CustomCategoryModal({
         // Affichage de la bannière verte + boîte de dialogue de confirmation + fermeture différée (1,2 s)
         setBusy(false);
         const catName = traduireCategorie(targetCat.name);
-        const successMsg = isRTL
-          ? `تمت إضافة فئة "${catName}" بنجاح!`
-          : `La catégorie "${catName}" a été ajoutée avec succès !`;
+        const successMsg = tr(
+          `La catégorie "${catName}" a été ajoutée avec succès !`,
+          `تمت إضافة فئة "${catName}" بنجاح!`,
+          `Category "${catName}" was added successfully!`
+        );
         setSuccessMessage(successMsg);
         Alert.alert(
-          isRTL ? 'تمت إضافة الفئة' : 'Catégorie ajoutée',
-          isRTL
-            ? `تمت إضافة فئة "${catName}" بنجاح مع تخصيص ${numAllocPercent}%.`
-            : `La catégorie "${catName}" a été ajoutée avec succès avec une allocation de ${numAllocPercent}%.`
+          tr('Catégorie ajoutée', 'تمت إضافة الفئة', 'Category added'),
+          tr(
+            `La catégorie "${catName}" a été ajoutée avec succès avec une allocation de ${numAllocPercent}%.`,
+            `تمت إضافة فئة "${catName}" بنجاح مع تخصيص ${numAllocPercent}%.`,
+            `Category "${catName}" was added with a ${numAllocPercent}% budget allocation.`
+          )
         );
         if (onSuccess) onSuccess(targetCat);
         setTimeout(() => {
@@ -355,9 +366,11 @@ export function CustomCategoryModal({
         const trimmed = manualName.trim();
         if (!trimmed) {
           setError(
-            isRTL
-              ? 'يرجى إدخال اسم الفئة الجديدة.'
-              : 'Veuillez saisir le nom de la nouvelle catégorie.'
+            tr(
+              'Veuillez saisir le nom de la nouvelle catégorie.',
+              'يرجى إدخال اسم الفئة الجديدة.',
+              'Please enter the new category name.'
+            )
           );
           setBusy(false);
           return;
@@ -369,9 +382,11 @@ export function CustomCategoryModal({
         );
         if (duplicate) {
           setError(
-            isRTL
-              ? `هذه الفئة موجودة بالفعل (${duplicate.name}). اخترها من القائمة المقترحة.`
-              : `Une catégorie portant le nom "${duplicate.name}" existe déjà. Veuillez la choisir dans la liste proposée.`
+            tr(
+              `Une catégorie portant le nom "${duplicate.name}" existe déjà. Veuillez la choisir dans la liste proposée.`,
+              `هذه الفئة موجودة بالفعل (${duplicate.name}). اخترها من القائمة المقترحة.`,
+              `A category named "${duplicate.name}" already exists. Please select it from the suggested list.`
+            )
           );
           setBusy(false);
           return;
@@ -386,7 +401,14 @@ export function CustomCategoryModal({
         });
 
         if (!res.ok || !res.data) {
-          setError(res.error || 'Erreur lors de la création de la catégorie.');
+          setError(
+            res.error ||
+              tr(
+                'Erreur lors de la création de la catégorie.',
+                'حدث خطأ أثناء إنشاء الفئة.',
+                'Error creating the category.'
+              )
+          );
           setBusy(false);
           return;
         }
@@ -417,15 +439,19 @@ export function CustomCategoryModal({
 
         // Confirmation visuelle + notification parent + fermeture automatique après 1,2 s
         setBusy(false);
-        const successMsg = isRTL
-          ? `تم إنشاء وإضافة فئة "${newCat.name}" بنجاح!`
-          : `La catégorie "${newCat.name}" a été créée et ajoutée avec succès !`;
+        const successMsg = tr(
+          `La catégorie "${newCat.name}" a été créée et ajoutée avec succès !`,
+          `تم إنشاء وإضافة فئة "${newCat.name}" بنجاح!`,
+          `Category "${newCat.name}" was created and added!`
+        );
         setSuccessMessage(successMsg);
         Alert.alert(
-          isRTL ? 'فئة جديدة' : 'Nouvelle catégorie enregistrée',
-          isRTL
-            ? `تم إنشاء فئة "${newCat.name}" وإضافتها بنجاح مع تخصيص ${numAllocPercent}%.`
-            : `La catégorie "${newCat.name}" a été créée et ajoutée avec une allocation de ${numAllocPercent}%.`
+          tr('Nouvelle catégorie enregistrée', 'فئة جديدة', 'New category saved'),
+          tr(
+            `La catégorie "${newCat.name}" a été créée et ajoutée avec une allocation de ${numAllocPercent}%.`,
+            `تم إنشاء فئة "${newCat.name}" وإضافتها بنجاح مع تخصيص ${numAllocPercent}%.`,
+            `Category "${newCat.name}" was created with a ${numAllocPercent}% allocation.`
+          )
         );
         if (onSuccess) onSuccess(newCat);
         setTimeout(() => {
@@ -447,8 +473,8 @@ export function CustomCategoryModal({
       animationType="slide"
       onRequestClose={onClose}
     >
-      {/* Voile d'arrière-plan semi-transparent assombrissant l'écran d'accueil derrière la modale */}
-      <View style={styles.backdrop}>
+      {/* Conteneur clavier sécurisé iOS/Android/Web + direction LTR racine pour modales */}
+      <KeyboardModalContainer visible={visible} placement="bottom">
         {/* Feuille modale blanche à coins supérieurs très arrondis (`radius.hero`) */}
         <View style={styles.sheet}>
           {/* EN-TÊTE MODAL : titre traduit, sous-titre explicatif et bouton circulaire fermer (`X`) */}
@@ -467,7 +493,11 @@ export function CustomCategoryModal({
               <Text
                 style={[styles.subtitle, { textAlign: isRTL ? 'right' : 'left' }]}
               >
-                Ajouter une catégorie avec son allocation budgétaire
+                {tr(
+                  'Ajouter une catégorie avec son allocation budgétaire',
+                  'أضف فئة مع تخصيص نسبة الميزانية الخاصة بها',
+                  'Add a category with its budget allocation percentage'
+                )}
               </Text>
             </View>
 
@@ -477,7 +507,7 @@ export function CustomCategoryModal({
               style={styles.closeBtn}
               activeOpacity={0.7}
               accessibilityRole="button"
-              accessibilityLabel="Fermer"
+              accessibilityLabel={t('annuler')}
             >
               <Ionicons name="close" size={20} color={colors.forest} />
             </TouchableOpacity>
@@ -512,7 +542,7 @@ export function CustomCategoryModal({
                   kind === 'product' && styles.kindTabTextActive,
                 ]}
               >
-                Produits (Achats)
+                {tr('Produits (Achats)', 'المنتجات (المشتريات)', 'Products (Purchases)')}
               </Text>
             </TouchableOpacity>
 
@@ -537,7 +567,7 @@ export function CustomCategoryModal({
                   kind === 'expense' && styles.kindTabTextActive,
                 ]}
               >
-                Dépenses directes
+                {tr('Dépenses directes', 'المصاريف المباشرة', 'Direct expenses')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -545,11 +575,17 @@ export function CustomCategoryModal({
           {/* Corps défilant du formulaire contenant alertes, choix de mode, champs, jauge 100 % et bouton */}
           <ScrollView
             showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             contentContainerStyle={styles.body}
           >
             {/* Bannière verte affichée temporairement après enregistrement réussi */}
             {successMessage ? (
-              <AlertBanner tone="success" title={isRTL ? 'نجاح' : 'Succès'} detail={successMessage} />
+              <AlertBanner
+                tone="success"
+                title={tr('Succès', 'نجاح', 'Success')}
+                detail={successMessage}
+              />
             ) : null}
             {/* Bannière rouge affichée en cas d'erreur de saisie, doublon ou dépassement > 100 % */}
             {error ? (
@@ -579,10 +615,15 @@ export function CustomCategoryModal({
                 <Text
                   style={[
                     styles.modeOptionText,
+                    { textAlign: isRTL ? 'right' : 'left' },
                     mode === 'proposed' && styles.modeOptionTextActive,
                   ]}
                 >
-                  Choisir parmi les catégories proposées ({unselectedProposedCategories.length})
+                  {tr(
+                    `Choisir parmi les catégories proposées (${unselectedProposedCategories.length})`,
+                    `اختر من بين الفئات المقترحة (${unselectedProposedCategories.length})`,
+                    `Choose from suggested categories (${unselectedProposedCategories.length})`
+                  )}
                 </Text>
               </TouchableOpacity>
 
@@ -608,10 +649,15 @@ export function CustomCategoryModal({
                 <Text
                   style={[
                     styles.modeOptionText,
+                    { textAlign: isRTL ? 'right' : 'left' },
                     mode === 'manual' && styles.modeOptionTextActive,
                   ]}
                 >
-                  Saisir manuellement un nouveau nom
+                  {tr(
+                    'Saisir manuellement un nouveau nom',
+                    'إدخال اسم جديد يدوياً',
+                    'Enter a new name manually'
+                  )}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -621,7 +667,11 @@ export function CustomCategoryModal({
               /* MODE 1 : LISTE DES CATÉGORIES PROPOSÉES NON ENCORE SUIVIES */
               <View style={styles.proposedSection}>
                 <Text style={[styles.sectionSubtitle, { textAlign: isRTL ? 'right' : 'left' }]}>
-                  Sélectionnez une seule catégorie proposée :
+                  {tr(
+                    'Sélectionnez une seule catégorie proposée :',
+                    'اختر فئة مقترحة واحدة:',
+                    'Select one suggested category:'
+                  )}
                 </Text>
 
                 {unselectedProposedCategories.length === 0 ? (
@@ -629,10 +679,18 @@ export function CustomCategoryModal({
                   <View style={styles.emptyNotice}>
                     <Ionicons name="checkmark-done-circle" size={32} color={colors.mint} />
                     <Text style={styles.emptyNoticeText}>
-                      Toutes les catégories proposées de ce type font déjà partie de votre profil.
+                      {tr(
+                        'Toutes les catégories proposées de ce type font déjà partie de votre profil.',
+                        'جميع الفئات المقترحة من هذا النوع مضافة بالفعل في ملفك.',
+                        'All suggested categories of this type are already in your profile.'
+                      )}
                     </Text>
                     <Text style={styles.emptyNoticeSub}>
-                      Basculez sur « Saisir manuellement un nouveau nom » pour en créer une sur mesure.
+                      {tr(
+                        'Basculez sur « Saisir manuellement un nouveau nom » pour en créer une sur mesure.',
+                        'انتقل إلى « إدخال اسم جديد يدوياً » لإنشاء فئة مخصصة.',
+                        'Switch to "Enter a new name manually" to create a custom category.'
+                      )}
                     </Text>
                   </View>
                 ) : (
@@ -691,7 +749,11 @@ export function CustomCategoryModal({
                                 { textAlign: isRTL ? 'right' : 'left' },
                               ]}
                             >
-                              Défaut suggéré : {defaultPct}%
+                              {tr(
+                                `Défaut suggéré : ${defaultPct}%`,
+                                `النسبة المقترحة: ${defaultPct}%`,
+                                `Suggested default: ${defaultPct}%`
+                              )}
                             </Text>
                           </View>
                         </TouchableOpacity>
@@ -703,9 +765,13 @@ export function CustomCategoryModal({
             ) : (
               /* MODE 2 : SAISIE MANUELLE D'UNE CATÉGORIE PERSONNALISÉE (nom, description, couleur et icône) */
               <View style={styles.manualSection}>
-                {/* Champ obligatoire du nom exact de la nouvelle catégorie (focus automatique) */}
+                {/* Champ obligatoire du nom exact de la nouvelle catégorie */}
                 <Input
-                  label="Nom exact de la nouvelle catégorie"
+                  label={tr(
+                    'Nom exact de la nouvelle catégorie',
+                    'الاسم الدقيق للفئة الجديدة',
+                    'Exact name of new category'
+                  )}
                   value={manualName}
                   onChangeText={(txt) => {
                     setManualName(txt);
@@ -713,28 +779,40 @@ export function CustomCategoryModal({
                   }}
                   placeholder={
                     kind === 'product'
-                      ? 'Ex: Poissonnerie, Boulangerie...'
-                      : 'Ex: Assurance auto, Frais de scolarité...'
+                      ? tr('Ex: Poissonnerie, Boulangerie...', 'مثال: مخبزة، سوق السمك...', 'Ex: Bakery, Seafood...')
+                      : tr('Ex: Assurance auto, Frais de scolarité...', 'مثال: تأمين السيارة، مصاريف الدراسة...', 'Ex: Car insurance, Tuition fees...')
                   }
                   autoFocus
                 />
 
                 {/* Champ facultatif de description / note pédagogique */}
                 <Input
-                  label="Description / Note pédagogique (optionnel)"
+                  label={tr(
+                    'Description / Note pédagogique (optionnel)',
+                    'وصف / ملاحظة (اختياري)',
+                    'Description / Note (optional)'
+                  )}
                   value={description}
                   onChangeText={setDescription}
-                  placeholder="Ex: Achats de fruits de mer frais du marché..."
+                  placeholder={tr(
+                    'Ex: Achats de fruits de mer frais du marché...',
+                    'مثال: مشتريات طازجة من السوق...',
+                    'Ex: Weekly fresh market groceries...'
+                  )}
                 />
 
                 {/* Sélecteur horizontal de couleur : 10 pastilles rondes (`COLOR_PALETTE`), la sélectionnée est cerclée de vert forêt et agrandie (`scale: 1.15`) */}
                 <Text style={[styles.fieldLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
-                  Couleur d’identification :
+                  {tr('Couleur d’identification :', 'لون التمييز:', 'Color tag:')}
                 </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.colorRow}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={[
+                    styles.colorRow,
+                    { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                  ]}
                 >
                   {COLOR_PALETTE.map((c) => (
                     <TouchableOpacity
@@ -752,12 +830,16 @@ export function CustomCategoryModal({
 
                 {/* Sélecteur horizontal d'icône : 16 carrés arrondis (`AVAILABLE_ICONS`), le sélectionné passe sur fond vert forêt avec icône blanche */}
                 <Text style={[styles.fieldLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
-                  Icône représentative :
+                  {tr('Icône représentative :', 'الأيقونة المعبّرة:', 'Representative icon:')}
                 </Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.iconRow}
+                  keyboardShouldPersistTaps="handled"
+                  contentContainerStyle={[
+                    styles.iconRow,
+                    { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                  ]}
                 >
                   {AVAILABLE_ICONS.map((ic) => (
                     <TouchableOpacity
@@ -790,13 +872,21 @@ export function CustomCategoryModal({
                 ]}
               >
                 <Ionicons name="pie-chart-outline" size={20} color={colors.forest} />
-                <Text style={styles.allocationBoxTitle}>
-                  Pourcentage d’allocation du budget
+                <Text style={[styles.allocationBoxTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr(
+                    'Pourcentage d’allocation du budget',
+                    'نسبة تخصيص الميزانية',
+                    'Budget allocation percentage'
+                  )}
                 </Text>
               </View>
 
               <Text style={[styles.allocationBoxSub, { textAlign: isRTL ? 'right' : 'left' }]}>
-                Définissez la part du budget mensuel qui sera assignée à cette catégorie.
+                {tr(
+                  'Définissez la part du budget mensuel qui sera assignée à cette catégorie.',
+                  'حدّد حصة الميزانية الشهرية المخصّصة لهذه الفئة.',
+                  'Set the share of the monthly budget assigned to this category.'
+                )}
               </Text>
 
               {/* Champ numérique dédié à la saisie du % (bordure rouge corail si le nouveau total dépasse 100 %) */}
@@ -817,9 +907,11 @@ export function CustomCategoryModal({
                     setError('');
                   }}
                   keyboardType="decimal-pad"
-                  placeholder="Ex: 5"
+                  placeholder={tr('Ex: 5', 'مثال: 5', 'Ex: 5')}
                 />
-                <Text style={styles.percentSymbol}>% du budget</Text>
+                <Text style={styles.percentSymbol}>
+                  {tr('% du budget', '% من الميزانية', '% of budget')}
+                </Text>
               </View>
 
               {/* Jauge de contrôle budgétaire 100 % : affiche Actuel + Ajouté vs Nouveau total / 100%, barre visuelle et verdict */}
@@ -831,7 +923,11 @@ export function CustomCategoryModal({
                   ]}
                 >
                   <Text style={styles.gaugeLbl}>
-                    Actuel : {currentTotalAllocatedPct}%  +  Ajouté : {numAllocPercent}%
+                    {tr(
+                      `Actuel : ${currentTotalAllocatedPct}%  +  Ajouté : ${numAllocPercent}%`,
+                      `الحالي: ${currentTotalAllocatedPct}% + المضاف: ${numAllocPercent}%`,
+                      `Current: ${currentTotalAllocatedPct}%  +  Added: ${numAllocPercent}%`
+                    )}
                   </Text>
                   <Text
                     style={[
@@ -839,7 +935,11 @@ export function CustomCategoryModal({
                       isOver100 && { color: colors.coral, fontWeight: '700' },
                     ]}
                   >
-                    Nouveau total : {projectedTotalPercent}% / 100%
+                    {tr(
+                      `Nouveau total : ${projectedTotalPercent}% / 100%`,
+                      `المجموع الجديد: ${projectedTotalPercent}% / 100%`,
+                      `New total: ${projectedTotalPercent}% / 100%`
+                    )}
                   </Text>
                 </View>
 
@@ -856,12 +956,20 @@ export function CustomCategoryModal({
 
                 {/* Message de contrôle : avertissement rouge en cas de dépassement, ou confirmation verte avec marge restante */}
                 {isOver100 ? (
-                  <Text style={styles.overBudgetNotice}>
-                    ⚠️ Dépassement de {Math.round((projectedTotalPercent - 100) * 10) / 10}%. Le total des allocations ne doit jamais dépasser 100 % du budget mensuel.
+                  <Text style={[styles.overBudgetNotice, { textAlign: isRTL ? 'right' : 'left' }]}>
+                    {tr(
+                      `⚠️ Dépassement de ${Math.round((projectedTotalPercent - 100) * 10) / 10}%. Le total des allocations ne doit jamais dépasser 100 % du budget mensuel.`,
+                      `⚠️ تجاوز بنسبة ${Math.round((projectedTotalPercent - 100) * 10) / 10}%. لا يمكن أن يتجاوز مجموع التخصيصات 100% من الميزانية.`,
+                      `⚠️ Exceeded by ${Math.round((projectedTotalPercent - 100) * 10) / 10}%. Total allocations cannot exceed 100% of monthly budget.`
+                    )}
                   </Text>
                 ) : (
-                  <Text style={styles.withinBudgetNotice}>
-                    ✓ Allocation valide (reste {Math.round((100 - projectedTotalPercent) * 10) / 10}% disponible).
+                  <Text style={[styles.withinBudgetNotice, { textAlign: isRTL ? 'right' : 'left' }]}>
+                    {tr(
+                      `✓ Allocation valide (reste ${Math.round((100 - projectedTotalPercent) * 10) / 10}% disponible).`,
+                      `✓ تخصيص صالح (المتبقي المتاح ${Math.round((100 - projectedTotalPercent) * 10) / 10}%).`,
+                      `✓ Valid allocation (${Math.round((100 - projectedTotalPercent) * 10) / 10}% remaining).`
+                    )}
                   </Text>
                 )}
               </View>
@@ -872,10 +980,10 @@ export function CustomCategoryModal({
               <Button
                 label={
                   isOver100
-                    ? 'Total dépasse 100%'
+                    ? tr('Total dépasse 100%', 'المجموع يتجاوز 100%', 'Total exceeds 100%')
                     : mode === 'proposed'
-                      ? 'Ajouter la catégorie proposée'
-                      : 'Créer et ajouter la catégorie'
+                      ? tr('Ajouter la catégorie proposée', 'إضافة الفئة المقترحة', 'Add suggested category')
+                      : tr('Créer et ajouter la catégorie', 'إنشاء وإضافة الفئة', 'Create & add category')
                 }
                 onPress={handleSave}
                 loading={busy}
@@ -884,7 +992,7 @@ export function CustomCategoryModal({
             </View>
           </ScrollView>
         </View>
-      </View>
+      </KeyboardModalContainer>
     </Modal>
   );
 }

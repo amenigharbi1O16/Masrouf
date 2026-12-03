@@ -717,11 +717,11 @@ export function VoiceTransactionModal({
                   </Text>
                 </View>
 
-                {/* 1. Type d'opération modifiable : Achat et Dépense pour tous ; « Don enfant » réservé au rôle Parent/Admin */}
+                {/* 1. Type d'opération modifiable : Achat, Dépense, Don et (pour Parent/Admin) Don enfant */}
                 <Text style={[styles.previewSectionLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
                   {tr("Type d'opération :", 'نوع العملية :', 'Operation type:')}
                 </Text>
-                <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', gap: 8, marginBottom: 4 }}>
+                <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
                   {/* Bouton type Achat (crée un produit + un achat dans SQLite) */}
                   <TouchableOpacity
                     style={[
@@ -769,6 +769,31 @@ export function VoiceTransactionModal({
                       ]}
                     >
                       {tr('Dépense', 'مصروف', 'Expense')}
+                    </Text>
+                  </TouchableOpacity>
+
+                  {/* Bouton type Don / Charité */}
+                  <TouchableOpacity
+                    style={[
+                      styles.typeSelectBtn,
+                      { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                      parsed.type === 'donation' && styles.typeSelectBtnActive,
+                    ]}
+                    onPress={() => setParsed((prev) => prev ? { ...prev, type: 'donation' } : null)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name="heart-outline"
+                      size={14}
+                      color={parsed.type === 'donation' ? colors.white : colors.forest}
+                    />
+                    <Text
+                      style={[
+                        styles.typeSelectBtnText,
+                        parsed.type === 'donation' && styles.typeSelectBtnTextActive,
+                      ]}
+                    >
+                      {tr('Don', 'تبرع', 'Donation')}
                     </Text>
                   </TouchableOpacity>
 

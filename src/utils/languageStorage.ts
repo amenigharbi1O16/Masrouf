@@ -27,7 +27,7 @@
 //   - `expo-secure-store` : sauvegarde chiffrée native du choix de langue sur Android et iOS.
 // ============================================================
 
-// `I18nManager` : pilote l'inversion visuelle droite-à-gauche (RTL) de toute l'interface lors du passage à l'arabe ; `Platform` : distingue le Web (qui utilise `window.localStorage`) du mobile Android/iOS (qui utilise `SecureStore`)
+// `I18nManager` : maintenu verrouillé en LTR côté moteur natif afin d'éviter la double inversion avec la gestion RTL JS ; `Platform` : distingue Web (`localStorage` + attribut `html[lang]`) et mobile (`SecureStore`)
 import { I18nManager, Platform } from 'react-native';
 // `expo-secure-store` : coffre-fort chiffré natif sur mobile pour persister la langue choisie avant connexion afin que l'écran d'accueil s'affiche immédiatement dans la bonne langue au prochain lancement
 import * as SecureStore from 'expo-secure-store';
@@ -93,29 +93,29 @@ export function setModuleLangue(nouvelleLangue: Langue): void {
 
 /**
  * MISSION DE LA FONCTION : appliquerDirectionLangue
- *   Configure le sens d'affichage global du moteur React Native (LTR vs RTL) via I18nManager.
+ *   Synchronise le sens d'affichage sans redémarrage natif tout en évitant toute double inversion Yoga/CSS.
  *
  * RÔLE DANS L'APPLICATION :
- *   Indique au moteur de rendu si l'interface doit s'aligner à droite ou à gauche.
- *
- * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   Lorsque l'arabe est sélectionné, bascule le tiroir latéral à droite et les textes à droite.
- *   Pour le français ou l'anglais, maintient le tiroir à gauche et les textes à gauche.
+ *   L'ensemble des écrans, tiroirs et modales de Masrouf pilote le RTL réactivement via `useTranslation().isRTL`.
+ *   Côté moteur natif (`I18nManager`), forcer `forceRTL(true)` provoque au redémarrage une double inversion
+ *   (Yoga inverse `row-reverse` -> LTR et ramène le tiroir à gauche). On maintient donc `I18nManager` en LTR
+ *   côté natif et on met à jour `document.documentElement.lang` sur Web.
  */
 export function appliquerDirectionLangue(langue: Langue): void {
-  // L'arabe est la seule langue s'écrivant de droite à gauche
-  const isRTL = langue === 'ar';
   try {
-    // Vérifie si le statut RTL actuel diffère du statut souhaité
-    if (I18nManager.isRTL !== isRTL) {
-      // Autorise le basculement RTL au niveau du système
-      I18nManager.allowRTL(isRTL);
-      // Force l'alignement RTL ou LTR selon la langue
-      I18nManager.forceRTL(isRTL);
+    // Garde le moteur natif déterministe en LTR : `isRTL` JS inverse proprement et instantanément toute l'UI
+    if (Platform.OS !== 'web' && I18nManager.isRTL) {
+      I18nManager.allowRTL(false);
+      I18nManager.forceRTL(false);
+    }
+    if (Platform.OS === 'web' && typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.lang = langue;
+      // Garder `dir="ltr"` sur <html> afin que CSS `flexDirection: 'row-reverse'` inverse correctement en RTL sans double retournement
+      document.documentElement.dir = 'ltr';
     }
   } catch (e) {
     // Avertissement discret si la plateforme ne supporte pas l'ajustement dynamique
-    console.warn('[languageStorage] Ajustement RTL non supporté sur cette plateforme :', e);
+    console.warn('[languageStorage] Ajustement direction non supporté sur cette plateforme :', e);
   }
 }
 

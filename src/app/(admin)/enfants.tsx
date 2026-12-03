@@ -46,12 +46,15 @@ import React, { useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+// Conteneur clavier sécurisé multi-plateforme (Android / iOS / Web) + verrou directionnel LTR pour modales
+import { KeyboardModalContainer } from '@/components/KeyboardModalContainer';
 // Gabarit d'écran Masrouf : fond crème, zone sûre, barre de titre traduite et bouton retour
 import { Screen } from '@/components/Screen';
 // Composants UI atomiques : `AlertBanner` (erreurs), `Body`, `Button`, `Eyebrow`, `Input` (formulaires modales), `SectionTitle`
@@ -86,8 +89,12 @@ export default function ChildrenScreen() {
   const router = useRouter();
   // Base locale SQLite, profil Parent (`me`) et actions d'écriture du store
   const { db, me, actions } = useStore();
-  // Traductions et indicateur RTL pour aligner textes et rangées en arabe
-  const { t, isRTL } = useTranslation();
+  // Traductions, sens de lecture et langue active pour un rendu complet FR / AR / EN
+  const { t, isRTL, langue } = useTranslation();
+
+  // Helper trilingue léger garantissant aucun texte résiduel d'une autre langue
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // États de la modale de création d'un nouveau compte Enfant (formulaire + erreur + chargement)
   const [createModal, setCreateModal] = useState(false);
@@ -293,7 +300,13 @@ export default function ChildrenScreen() {
 
     // Vérification de la longueur minimale du mot de passe (8 caractères)
     if (childPassword.length < 8) {
-      setChildError('Le mot de passe doit contenir au moins 8 caractères.');
+      setChildError(
+        tr(
+          'Le mot de passe doit contenir au moins 8 caractères.',
+          'يجب أن تحتوي كلمة المرور على 8 أحرف على الأقل.',
+          'Password must contain at least 8 characters.'
+        )
+      );
       return;
     }
 
@@ -311,7 +324,14 @@ export default function ChildrenScreen() {
 
     if (!res.ok) {
       // Affiche l'erreur métier renvoyée par le store (ex. email déjà utilisé)
-      setChildError(res.error ?? 'Erreur lors de la création du compte enfant.');
+      setChildError(
+        res.error ??
+          tr(
+            'Erreur lors de la création du compte enfant.',
+            'حدث خطأ أثناء إنشاء حساب الطفل.',
+            'Error creating the child account.'
+          )
+      );
     } else {
       // Ferme le formulaire puis affiche la carte récapitulative des identifiants au Parent
       setCreateModal(false);
@@ -427,7 +447,13 @@ export default function ChildrenScreen() {
     if (!childToReset) return;
     // Contrôle de longueur minimale (8 caractères)
     if (newTempPassword.length < 8) {
-      setResetError('Le mot de passe doit contenir au moins 8 caractères.');
+      setResetError(
+        tr(
+          'Le mot de passe doit contenir au moins 8 caractères.',
+          'يجب أن تحتوي كلمة المرور على 8 أحرف على الأقل.',
+          'Password must contain at least 8 characters.'
+        )
+      );
       return;
     }
 
@@ -443,7 +469,14 @@ export default function ChildrenScreen() {
 
     // En cas d'erreur
     if (!res.ok) {
-      setResetError(res.error ?? 'Erreur lors de la réinitialisation.');
+      setResetError(
+        res.error ??
+          tr(
+            'Erreur lors de la réinitialisation.',
+            'حدث خطأ أثناء إعادة تعيين كلمة المرور.',
+            'Error resetting the password.'
+          )
+      );
     } else {
       // Fermeture du modal de saisie
       setResetModal(false);
@@ -461,35 +494,48 @@ export default function ChildrenScreen() {
     <Screen title={t('enfants')} back onBack={() => router.replace('/(tabs)')}>
       {/* Surtitre en majuscules aligné selon le sens de lecture */}
       <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
-        FOYER & FAMILLE · GESTION DES ENFANTS
+        {tr(
+          'FOYER & FAMILLE · GESTION DES ENFANTS',
+          'الأسرة والعائلة · إدارة حسابات الأطفال',
+          'HOUSEHOLD & FAMILY · CHILDREN MANAGEMENT'
+        )}
       </Eyebrow>
 
-      {/* En-tête de section : titre avec compteur à gauche et bouton vert forêt « Ajouter un enfant » à droite */}
+      {/* En-tête de section : titre avec compteur et bouton vert forêt « Ajouter un enfant » */}
       <View
         style={[
           styles.headerRow,
           { flexDirection: isRTL ? 'row-reverse' : 'row' },
         ]}
       >
-        <SectionTitle style={{ marginBottom: 0, flex: 1 }}>
-          Mes Enfants ({childrenList.length})
+        <SectionTitle style={{ marginBottom: 0, flex: 1, textAlign: isRTL ? 'right' : 'left' }}>
+          {tr(
+            `Mes Enfants (${childrenList.length})`,
+            `أطفالي (${childrenList.length})`,
+            `My Children (${childrenList.length})`
+          )}
         </SectionTitle>
 
         {/* Bouton pilule vert forêt ouvrant la modale de création d'un compte enfant */}
         <TouchableOpacity
-          style={styles.addBtn}
+          style={[styles.addBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
           onPress={handleOpenCreate}
           activeOpacity={0.8}
         >
           <Ionicons name="person-add" size={18} color={colors.white} />
-          <Text style={styles.addBtnText}>Ajouter un enfant</Text>
+          <Text style={styles.addBtnText}>
+            {tr('Ajouter un enfant', 'إضافة طفل', 'Add child')}
+          </Text>
         </TouchableOpacity>
       </View>
 
       {/* Paragraphe introductif rappelant le rôle éducatif des comptes enfants */}
       <Body style={{ textAlign: isRTL ? 'right' : 'left', marginBottom: 16 }}>
-        Chaque enfant dispose de son propre compte sécurisé pour suivre son argent
-        de poche et apprendre à gérer son budget en autonomie.
+        {tr(
+          'Chaque enfant dispose de son propre compte sécurisé pour suivre son argent de poche et apprendre à gérer son budget en autonomie.',
+          'يمتلك كل طفل حسابه الآمن لمتابعة مصروفه وتعلّم إدارة ميزانيته باستقلالية.',
+          'Each child has a secure account to track their allowance and learn to manage their budget independently.'
+        )}
       </Body>
 
       {/* LISTE DES CARTES ENFANTS : état vide illustré ou cartes détaillées par enfant */}
@@ -497,12 +543,20 @@ export default function ChildrenScreen() {
         // Carte d'état vide centrée avec icône grise et bouton de création rapide
         <View style={styles.emptyCard}>
           <Ionicons name="people-outline" size={48} color={colors.gray} />
-          <Text style={styles.emptyTitle}>Aucun enfant pour le moment</Text>
-          <Text style={styles.emptySub}>
-            Cliquez sur le bouton ci-dessous pour créer le premier compte enfant de
-            votre foyer.
+          <Text style={styles.emptyTitle}>
+            {tr('Aucun enfant pour le moment', 'لا يوجد أطفال حالياً', 'No children yet')}
           </Text>
-          <Button label="+ Ajouter un enfant" onPress={handleOpenCreate} />
+          <Text style={styles.emptySub}>
+            {tr(
+              'Cliquez sur le bouton ci-dessous pour créer le premier compte enfant de votre foyer.',
+              'اضغط على الزر أدناه لإنشاء أول حساب طفل لعائلتك.',
+              'Tap the button below to create your household’s first child account.'
+            )}
+          </Text>
+          <Button
+            label={tr('+ Ajouter un enfant', '+ إضافة طفل', '+ Add a child')}
+            onPress={handleOpenCreate}
+          />
         </View>
       ) : (
         // Liste verticale des cartes individuelles de chaque enfant rattaché
@@ -545,25 +599,33 @@ export default function ChildrenScreen() {
                   </View>
 
                   <View style={{ flex: 1, marginHorizontal: 12 }}>
-                    <Text style={styles.childCardName}>{ch.name}</Text>
-                    <Text style={styles.childCardEmail}>{ch.email}</Text>
-                    <Text style={styles.childCardDate}>
-                      Inscrit le {ch.createdAt?.split('T')[0] || 'Récemment'}
+                    <Text style={[styles.childCardName, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {ch.name}
+                    </Text>
+                    <Text style={[styles.childCardEmail, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {ch.email}
+                    </Text>
+                    <Text style={[styles.childCardDate, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {tr(
+                        `Inscrit le ${ch.createdAt?.split('T')[0] || 'Récemment'}`,
+                        `مسجل في ${ch.createdAt?.split('T')[0] || 'حديثاً'}`,
+                        `Joined ${ch.createdAt?.split('T')[0] || 'Recently'}`
+                      )}
                     </Text>
                   </View>
 
                   {/* Badge descriptif du compte enfant sans mention d'état de blocage */}
                   <View style={styles.childBadge}>
-                    <Text style={styles.childBadgeText}>{t('compte_enfant') || 'Enfant'}</Text>
+                    <Text style={styles.childBadgeText}>{t('compte_enfant') || tr('Enfant', 'طفل', 'Child')}</Text>
                   </View>
                 </View>
 
                 <View style={styles.divider} />
 
                 {/* Synthèse budgétaire en 3 colonnes : Alloué (vert forêt), Dépensé (corail), Restant (vert forêt) */}
-                <View style={styles.statsRow}>
+                <View style={[styles.statsRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
                   <View style={styles.statCol}>
-                    <Text style={styles.statLabel}>Alloué</Text>
+                    <Text style={styles.statLabel}>{tr('Alloué', 'المخصّص', 'Allocated')}</Text>
                     <Text style={styles.statValAllocated}>
                       {formatTND(allocated)}
                     </Text>
@@ -572,7 +634,7 @@ export default function ChildrenScreen() {
                   <View style={styles.statSep} />
 
                   <View style={styles.statCol}>
-                    <Text style={styles.statLabel}>Dépensé</Text>
+                    <Text style={styles.statLabel}>{tr('Dépensé', 'المصروف', 'Spent')}</Text>
                     <Text style={styles.statValSpent}>
                       {formatTND(spent)}
                     </Text>
@@ -581,7 +643,7 @@ export default function ChildrenScreen() {
                   <View style={styles.statSep} />
 
                   <View style={styles.statCol}>
-                    <Text style={styles.statLabel}>Restant</Text>
+                    <Text style={styles.statLabel}>{tr('Restant', 'المتبقي', 'Remaining')}</Text>
                     <Text style={styles.statValBalance}>
                       {formatTND(remaining)}
                     </Text>
@@ -599,8 +661,14 @@ export default function ChildrenScreen() {
                       ]}
                     />
                   </View>
-                  <Text style={[styles.progressPctText, pct > 100 && { color: colors.coral }]}>
-                    {pct}% consommé
+                  <Text
+                    style={[
+                      styles.progressPctText,
+                      { textAlign: isRTL ? 'left' : 'right' },
+                      pct > 100 && { color: colors.coral },
+                    ]}
+                  >
+                    {tr(`${pct}% consommé`, `مستهلك ${pct}%`, `${pct}% used`)}
                   </Text>
                 </View>
 
@@ -608,22 +676,26 @@ export default function ChildrenScreen() {
                 <View style={styles.actionRow}>
                   {/* Bouton vert forêt ouvrant la modale d'allocation (« Donner de l'argent ») */}
                   <TouchableOpacity
-                    style={styles.giveBtn}
+                    style={[styles.giveBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
                     onPress={() => handleOpenGive(ch)}
                     activeOpacity={0.8}
                   >
                     <Ionicons name="cash-outline" size={16} color={colors.white} />
-                    <Text style={styles.giveBtnText}>Donner de l'argent</Text>
+                    <Text style={styles.giveBtnText}>
+                      {tr("Donner de l'argent", 'منح مصروف', 'Give allowance')}
+                    </Text>
                   </TouchableOpacity>
 
                   {/* Bouton vert menthe ouvrant la modale de réinitialisation du mot de passe */}
                   <TouchableOpacity
-                    style={styles.resetPwBtn}
+                    style={[styles.resetPwBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
                     onPress={() => handleOpenReset(ch)}
                     activeOpacity={0.8}
                   >
                     <Ionicons name="key-outline" size={16} color={colors.forest} />
-                    <Text style={styles.resetPwBtnText}>Réinitialiser mot de passe</Text>
+                    <Text style={styles.resetPwBtnText}>
+                      {tr('Réinitialiser mot de passe', 'إعادة تعيين كلمة المرور', 'Reset password')}
+                    </Text>
                   </TouchableOpacity>
                 </View>
 
@@ -722,19 +794,20 @@ export default function ChildrenScreen() {
         </View>
       )}
 
-      {/* MODALE 1 — CRÉATION ENFANT : bottom sheet de saisie nom, Gmail et mot de passe initial */}
+      {/* MODALE 1 — CRÉATION ENFANT : bottom sheet défilant avec protection clavier multi-plateforme */}
       <Modal
         visible={createModal}
         transparent
         animationType="slide"
         onRequestClose={() => setCreateModal(false)}
       >
-        {/* Fond assombri et feuille inférieure blanche */}
-        <View style={styles.backdrop}>
+        <KeyboardModalContainer visible={createModal} placement="bottom">
           <View style={styles.sheet}>
             {/* En-tête de la modale création : titre et bouton croix de fermeture */}
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Ajouter un enfant</Text>
+            <View style={[styles.modalHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+              <Text style={[styles.modalTitle, { flex: 1, textAlign: isRTL ? 'right' : 'left' }]}>
+                {tr('Ajouter un enfant', 'إضافة حساب طفل', 'Add a child')}
+              </Text>
               <TouchableOpacity
                 onPress={() => setCreateModal(false)}
                 style={styles.closeBtn}
@@ -743,109 +816,137 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Bannière d'erreur rouge si nom manquant, email non-Gmail ou mot de passe < 8 caractères */}
-            {childError ? (
-              <AlertBanner tone="danger" title={t('erreur')} detail={childError} />
-            ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentContainerStyle={styles.modalScrollBody}
+            >
+              {/* Bannière d'erreur rouge si nom manquant, email non-Gmail ou mot de passe < 8 caractères */}
+              {childError ? (
+                <AlertBanner tone="danger" title={t('erreur')} detail={childError} />
+              ) : null}
 
-            {/* Champ texte : nom complet de l'enfant */}
-            <Input
-              label="Nom complet de l'enfant"
-              value={childName}
-              onChangeText={(txt) => {
-                setChildName(txt);
-                setChildError('');
-              }}
-              placeholder="Ex: Youssef Ben Ali"
-              autoFocus
-            />
-
-            {/* Champ email Gmail dédié à la connexion autonome de l'enfant */}
-            <Input
-              label="Adresse email de connexion (Gmail)"
-              value={childEmail}
-              onChangeText={(txt) => {
-                setChildEmail(txt);
-                setChildError('');
-              }}
-              keyboardType="email-address"
-              placeholder="youssef.enfant@gmail.com"
-            />
-
-            {/* Champ mot de passe masqué (minimum 8 caractères requis) */}
-            <Input
-              label="Mot de passe initial (8+ caractères)"
-              value={childPassword}
-              onChangeText={(txt) => {
-                setChildPassword(txt);
-                setChildError('');
-              }}
-              secure
-              placeholder="Mot de passe secret"
-            />
-
-            {/* Boutons de soumission (avec état de chargement) et d'annulation */}
-            <View style={styles.modalBtnGroup}>
-              <Button
-                label="Créer le compte enfant"
-                onPress={submitCreateChild}
-                loading={createBusy}
+              {/* Champ texte : nom complet de l'enfant */}
+              <Input
+                label={tr("Nom complet de l'enfant", 'الاسم الكامل للطفل', "Child's full name")}
+                value={childName}
+                onChangeText={(txt) => {
+                  setChildName(txt);
+                  setChildError('');
+                }}
+                placeholder={tr('Ex: Youssef Ben Ali', 'مثال: يوسف بن علي', 'Ex: Youssef Ben Ali')}
+                autoFocus
               />
-              <Button
-                label="Annuler"
-                variant="secondary"
-                onPress={() => setCreateModal(false)}
+
+              {/* Champ email Gmail dédié à la connexion autonome de l'enfant */}
+              <Input
+                label={tr(
+                  'Adresse email de connexion (Gmail)',
+                  'البريد الإلكتروني للدخول (Gmail)',
+                  'Sign-in email address (Gmail)'
+                )}
+                value={childEmail}
+                onChangeText={(txt) => {
+                  setChildEmail(txt);
+                  setChildError('');
+                }}
+                keyboardType="email-address"
+                placeholder="youssef.enfant@gmail.com"
               />
-            </View>
+
+              {/* Champ mot de passe masqué (minimum 8 caractères requis) */}
+              <Input
+                label={tr(
+                  'Mot de passe initial (8+ caractères)',
+                  'كلمة المرور الأولية (8 أحرف على الأقل)',
+                  'Initial password (8+ chars)'
+                )}
+                value={childPassword}
+                onChangeText={(txt) => {
+                  setChildPassword(txt);
+                  setChildError('');
+                }}
+                secure
+                placeholder={tr('Mot de passe secret', 'كلمة المرور السرية', 'Secret password')}
+              />
+
+              {/* Boutons de soumission (avec état de chargement) et d'annulation */}
+              <View style={styles.modalBtnGroup}>
+                <Button
+                  label={tr('Créer le compte enfant', 'إنشاء حساب الطفل', 'Create child account')}
+                  onPress={submitCreateChild}
+                  loading={createBusy}
+                />
+                <Button
+                  label={t('annuler')}
+                  variant="secondary"
+                  onPress={() => setCreateModal(false)}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
 
-      {/* MODALE 2 — SUCCÈS & IDENTIFIANTS : carte centrée récapitulant nom, email et mot de passe à transmettre */}
+      {/* MODALE 2 — SUCCÈS & IDENTIFIANTS : carte centrée défilante sur petits écrans */}
       <Modal
         visible={!!createdCredentials}
         transparent
         animationType="fade"
         onRequestClose={() => setCreatedCredentials(null)}
       >
-        <View style={styles.backdropCenter}>
+        <KeyboardModalContainer visible={!!createdCredentials} placement="center">
           <View style={styles.credCard}>
-            {/* Icône coche verte de validation */}
-            <View style={styles.credIconWrap}>
-              <Ionicons name="checkmark-circle" size={44} color={colors.forest} />
-            </View>
-
-            <Text style={styles.credTitle}>Compte Enfant Créé !</Text>
-            <Text style={styles.credSub}>
-              Transmettez ces identifiants à votre enfant pour qu'il puisse se
-              connecter à son Espace Enfant sur son téléphone :
-            </Text>
-
-            {/* Encadré beige crème affichant les 3 informations de connexion en clair une seule fois */}
-            <View style={styles.credBox}>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Nom :</Text>
-                <Text style={styles.credValue}>{createdCredentials?.name}</Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.credCardScroll}
+            >
+              {/* Icône coche verte de validation */}
+              <View style={styles.credIconWrap}>
+                <Ionicons name="checkmark-circle" size={44} color={colors.forest} />
               </View>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Email :</Text>
-                <Text style={styles.credValue}>{createdCredentials?.email}</Text>
-              </View>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Mot de passe :</Text>
-                <Text style={[styles.credValue, { fontWeight: '800' }]}>
-                  {createdCredentials?.pass}
-                </Text>
-              </View>
-            </View>
 
-            {/* Bouton de fermeture de la carte d'identifiants */}
-            <Button
-              label="C'est noté, fermer"
-              onPress={() => setCreatedCredentials(null)}
-            />
+              <Text style={styles.credTitle}>
+                {tr('Compte Enfant Créé !', 'تم إنشاء حساب الطفل!', 'Child Account Created!')}
+              </Text>
+              <Text style={styles.credSub}>
+                {tr(
+                  "Transmettez ces identifiants à votre enfant pour qu'il puisse se connecter à son Espace Enfant sur son téléphone :",
+                  'سلّم هذه البيانات لطفلك ليتمكن من تسجيل الدخول إلى مساحته الخاصة على هاتفه:',
+                  'Share these credentials with your child so they can sign in on their phone:'
+                )}
+              </Text>
+
+              {/* Encadré beige crème affichant les 3 informations de connexion en clair une seule fois */}
+              <View style={styles.credBox}>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Nom :', 'الاسم:', 'Name:')}</Text>
+                  <Text style={styles.credValue}>{createdCredentials?.name}</Text>
+                </View>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Email :', 'البريد:', 'Email:')}</Text>
+                  <Text style={styles.credValue}>{createdCredentials?.email}</Text>
+                </View>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Mot de passe :', 'كلمة المرور:', 'Password:')}</Text>
+                  <Text style={[styles.credValue, { fontWeight: '800' }]}>
+                    {createdCredentials?.pass}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Bouton de fermeture de la carte d'identifiants */}
+              <View style={{ width: '100%' }}>
+                <Button
+                  label={tr("C'est noté, fermer", 'تم الحفظ، إغلاق', 'Got it, close')}
+                  onPress={() => setCreatedCredentials(null)}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
 
       {/* MODALE 3 — ALLOCATION (« DONNER DE L'ARGENT ») + ALERTE DÉPASSEMENT D'ENVELOPPE ENFANT */}
@@ -855,20 +956,24 @@ export default function ChildrenScreen() {
         animationType="slide"
         onRequestClose={() => setGiveModal(false)}
       >
-        <View style={styles.backdrop}>
+        <KeyboardModalContainer visible={giveModal} placement="bottom">
           <View style={styles.sheet}>
             {/* En-tête : prénom de l'enfant bénéficiaire + rappel du budget et disponible de la catégorie Enfant */}
-            <View style={styles.modalHeader}>
+            <View style={[styles.modalHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.modalTitle}>
-                  Allouer à {selectedChild?.name}
+                <Text style={[styles.modalTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr(
+                    `Allouer à ${selectedChild?.name}`,
+                    `تخصيص مصروف لـ ${selectedChild?.name}`,
+                    `Allocate to ${selectedChild?.name}`
+                  )}
                 </Text>
-                <Text style={styles.modalSub}>
-                  {isRTL ? 'ميزانية فئة الأطفال : ' : 'Budget catégorie Enfant : '}
+                <Text style={[styles.modalSub, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr('Budget catégorie Enfant : ', 'ميزانية فئة الأطفال : ', 'Child category budget: ')}
                   <Text style={{ fontWeight: '700', color: colors.forest }}>
                     {formatTND(catEnfantBudget)}
                   </Text>
-                  {` · ${isRTL ? 'المتبقي : ' : 'Disponible : '}`}
+                  {` · ${tr('Disponible : ', 'المتبقي : ', 'Available: ')}`}
                   <Text
                     style={{
                       fontWeight: '700',
@@ -891,100 +996,123 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Bannière d'erreur rouge si le montant saisi est vide, <= 0 ou en cas d'échec store */}
-            {giveError ? (
-              <AlertBanner tone="danger" title={t('erreur')} detail={giveError} />
-            ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentContainerStyle={styles.modalScrollBody}
+            >
+              {/* Bannière d'erreur rouge si le montant saisi est vide, <= 0 ou en cas d'échec store */}
+              {giveError ? (
+                <AlertBanner tone="danger" title={t('erreur')} detail={giveError} />
+              ) : null}
 
-            {/* ALERTE DÉPASSEMENT : encadré rouge affiché si le virement dépasse l'enveloppe Enfant ou si aucun budget Enfant n'est défini */}
-            {showOverBudgetWarning ? (
-              <View style={styles.warningAlertBox}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
-                  <Ionicons name="warning" size={18} color={colors.coral} />
-                  <Text style={styles.warningAlertTitle}>
-                    {isRTL ? 'تنبيه : تجاوز ميزانية فئة الأطفال' : 'Attention : Dépassement du budget Enfant'}
+              {/* ALERTE DÉPASSEMENT : encadré rouge affiché si le virement dépasse l'enveloppe Enfant ou si aucun budget Enfant n'est défini */}
+              {showOverBudgetWarning ? (
+                <View style={styles.warningAlertBox}>
+                  <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                    <Ionicons name="warning" size={18} color={colors.coral} />
+                    <Text style={[styles.warningAlertTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {tr(
+                        'Attention : Dépassement du budget Enfant',
+                        'تنبيه : تجاوز ميزانية فئة الأطفال',
+                        'Warning: Child budget exceeded'
+                      )}
+                    </Text>
+                  </View>
+                  <Text style={[styles.warningAlertText, { textAlign: isRTL ? 'right' : 'left' }]}>
+                    {catEnfantBudget > 0
+                      ? tr(
+                          `Cette allocation de ${formatTND(parseFloat(giveAmount.replace(',', '.')) || 0)} dépasse le budget alloué à la catégorie « Enfant » (Budget restant : ${formatTND(remainingEnfantBudget)} / Prévu : ${formatTND(catEnfantBudget)}). Le virement sera effectué et apparaîtra en rouge dans vos analyses.`,
+                          `هذا المبلغ (${formatTND(parseFloat(giveAmount.replace(',', '.')) || 0)}) يتجاوز الميزانية المخصصة لفئة الأطفال (المتبقي: ${formatTND(remainingEnfantBudget)} / المخطط: ${formatTND(catEnfantBudget)}). سيتم تسجيل التحويل وتحديده باللون الأحمر في التحليلات.`,
+                          `This ${formatTND(parseFloat(giveAmount.replace(',', '.')) || 0)} allowance exceeds the Children category budget (Remaining: ${formatTND(remainingEnfantBudget)} / Planned: ${formatTND(catEnfantBudget)}). It will be saved and highlighted in red in analytics.`
+                        )
+                      : tr(
+                          `Aucun budget n'a été alloué à la catégorie « Enfant » ce mois-ci (0.000 DT). Ce montant sera enregistré et mis en évidence en rouge dans vos analyses.`,
+                          `لم يتم تخصيص ميزانية مسبقة لفئة الأطفال لهذا الشهر (0.000 د.ت). سيتم تسجيل هذا المبلغ كتجاوز للميزانية وتوضيحه باللون الأحمر في التحليلات.`,
+                          `No budget was allocated to the Children category this month (0.000 DT). This transfer will be logged and highlighted in red in analytics.`
+                        )}
                   </Text>
                 </View>
-                <Text style={styles.warningAlertText}>
-                  {catEnfantBudget > 0
-                    ? (isRTL
-                      ? `هذا المبلغ (${formatTND(parseFloat(giveAmount.replace(',', '.')) || 0)}) يتجاوز الميزانية المخصصة لفئة الأطفال (المتبقي: ${formatTND(remainingEnfantBudget)} / المخطط: ${formatTND(catEnfantBudget)}). سيتم تسجيل التحويل وتحديده باللون الأحمر في التحليلات.`
-                      : `Cette allocation de ${formatTND(parseFloat(giveAmount.replace(',', '.')) || 0)} dépasse le budget alloué à la catégorie « Enfant » (Budget restant : ${formatTND(remainingEnfantBudget)} / Prévu : ${formatTND(catEnfantBudget)}). Le virement sera effectué et apparaîtra en rouge dans vos analyses.`)
-                    : (isRTL
-                      ? `لم يتم تخصيص ميزانية مسبقة لفئة الأطفال لهذا الشهر (0.000 د.ت). سيتم تسجيل هذا المبلغ كتجاوز للميزانية وتوضيحه باللون الأحمر في التحليلات.`
-                      : `Aucun budget n'a été alloué à la catégorie « Enfant » ce mois-ci (0.000 DT). Ce montant sera enregistré et mis en évidence en rouge dans vos analyses.`)}
-                </Text>
-              </View>
-            ) : null}
+              ) : null}
 
-            {/* Champ montant décimal en Dinars Tunisiens (réinitialise l'alerte si modifié) */}
-            <Input
-              label="Montant de l'allocation (TND)"
-              value={giveAmount}
-              onChangeText={(txt) => {
-                setGiveAmount(txt);
-                setGiveError('');
-                setShowOverBudgetWarning(false);
-              }}
-              keyboardType="decimal-pad"
-              placeholder="Ex: 25.000"
-              autoFocus
-            />
-
-            {/* Champ motif / note facultative visible dans le journal d'allocations */}
-            <Input
-              label="Motif ou note pour l'enfant"
-              value={giveNote}
-              onChangeText={setGiveNote}
-              placeholder="Ex: Semaine de cours, félicitations..."
-            />
-
-            {/* Boutons adaptatifs : passe en rouge (`danger`) pour confirmer un dépassement, et permet de modifier le montant */}
-            <View style={styles.modalBtnGroup}>
-              <Button
-                label={
-                  showOverBudgetWarning
-                    ? (isRTL ? 'تأكيد التحويل رغم التجاوز' : 'Confirmer malgré le dépassement')
-                    : (isRTL ? 'تأكيد التحويل' : 'Confirmer le virement')
-                }
-                variant={showOverBudgetWarning ? 'danger' : 'primary'}
-                onPress={submitGiveMoney}
-                loading={giveBusy}
-                disabled={giveBusy}
-              />
-              <Button
-                label={showOverBudgetWarning ? (isRTL ? 'تعديل المبلغ' : 'Modifier le montant') : (isRTL ? 'Annuler' : 'Annuler')}
-                variant="secondary"
-                onPress={() => {
-                  if (showOverBudgetWarning) {
-                    setShowOverBudgetWarning(false);
-                  } else {
-                    setGiveModal(false);
-                  }
+              {/* Champ montant décimal en Dinars Tunisiens (réinitialise l'alerte si modifié) */}
+              <Input
+                label={tr("Montant de l'allocation (TND)", 'مبلغ التخصيص (د.ت)', 'Allowance amount (TND)')}
+                value={giveAmount}
+                onChangeText={(txt) => {
+                  setGiveAmount(txt);
+                  setGiveError('');
+                  setShowOverBudgetWarning(false);
                 }}
+                keyboardType="decimal-pad"
+                placeholder="Ex: 25.000"
+                autoFocus
               />
-            </View>
+
+              {/* Champ motif / note facultative visible dans le journal d'allocations */}
+              <Input
+                label={tr("Motif ou note pour l'enfant", 'السبب أو ملاحظة للطفل', 'Reason or note for child')}
+                value={giveNote}
+                onChangeText={setGiveNote}
+                placeholder={tr(
+                  'Ex: Semaine de cours, félicitations...',
+                  'مثال: مصروف الأسبوع، مكافأة...',
+                  'Ex: Weekly allowance, reward...'
+                )}
+              />
+
+              {/* Boutons adaptatifs : passe en rouge (`danger`) pour confirmer un dépassement, et permet de modifier le montant */}
+              <View style={styles.modalBtnGroup}>
+                <Button
+                  label={
+                    showOverBudgetWarning
+                      ? tr('Confirmer malgré le dépassement', 'تأكيد التحويل رغم التجاوز', 'Confirm despite over-budget')
+                      : tr('Confirmer le virement', 'تأكيد التحويل', 'Confirm transfer')
+                  }
+                  variant={showOverBudgetWarning ? 'danger' : 'primary'}
+                  onPress={submitGiveMoney}
+                  loading={giveBusy}
+                  disabled={giveBusy}
+                />
+                <Button
+                  label={
+                    showOverBudgetWarning
+                      ? tr('Modifier le montant', 'تعديل المبلغ', 'Edit amount')
+                      : t('annuler')
+                  }
+                  variant="secondary"
+                  onPress={() => {
+                    if (showOverBudgetWarning) {
+                      setShowOverBudgetWarning(false);
+                    } else {
+                      setGiveModal(false);
+                    }
+                  }}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
 
-      {/* MODALE 4 — RÉINITIALISATION MOT DE PASSE : bottom sheet pour définir un nouveau mot de passe temporaire */}
+      {/* MODALE 4 — RÉINITIALISATION MOT DE PASSE : bottom sheet défilant pour définir un nouveau mot de passe temporaire */}
       <Modal
         visible={resetModal}
         transparent
         animationType="slide"
         onRequestClose={() => setResetModal(false)}
       >
-        <View style={styles.backdrop}>
+        <KeyboardModalContainer visible={resetModal} placement="bottom">
           <View style={styles.sheet}>
             {/* En-tête rappelant le nom et l'email du compte enfant ciblé */}
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>
-                  Réinitialiser le mot de passe
+            <View style={[styles.modalHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr('Réinitialiser le mot de passe', 'إعادة تعيين كلمة المرور', 'Reset password')}
                 </Text>
-                <Text style={styles.modalSub}>
-                  Compte : {childToReset?.name} ({childToReset?.email})
+                <Text style={[styles.modalSub, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr('Compte :', 'الحساب:', 'Account:')} {childToReset?.name} ({childToReset?.email})
                 </Text>
               </View>
               <TouchableOpacity
@@ -995,38 +1123,49 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Bannière d'erreur si le mot de passe temporaire contient moins de 8 caractères */}
-            {resetError ? (
-              <AlertBanner tone="danger" title={t('erreur')} detail={resetError} />
-            ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentContainerStyle={styles.modalScrollBody}
+            >
+              {/* Bannière d'erreur si le mot de passe temporaire contient moins de 8 caractères */}
+              {resetError ? (
+                <AlertBanner tone="danger" title={t('erreur')} detail={resetError} />
+              ) : null}
 
-            {/* Champ texte pré-rempli (`Masrouf2026!`) modifiable par le Parent */}
-            <Input
-              label="Nouveau mot de passe temporaire (8+ car.)"
-              value={newTempPassword}
-              onChangeText={(txt) => {
-                setNewTempPassword(txt);
-                setResetError('');
-              }}
-              placeholder="Ex: Masrouf2026!"
-              autoFocus
-            />
+              {/* Champ texte pré-rempli (`Masrouf2026!`) modifiable par le Parent */}
+              <Input
+                label={tr(
+                  'Nouveau mot de passe temporaire (8+ car.)',
+                  'كلمة مرور مؤقتة جديدة (8 أحرف على الأقل)',
+                  'New temporary password (8+ chars)'
+                )}
+                value={newTempPassword}
+                onChangeText={(txt) => {
+                  setNewTempPassword(txt);
+                  setResetError('');
+                }}
+                placeholder="Ex: Masrouf2026!"
+                autoFocus
+              />
 
-            {/* Boutons de validation et d'annulation */}
-            <View style={styles.modalBtnGroup}>
-              <Button
-                label="Valider le nouveau mot de passe"
-                onPress={submitResetPassword}
-                loading={resetBusy}
-              />
-              <Button
-                label="Annuler"
-                variant="secondary"
-                onPress={() => setResetModal(false)}
-              />
-            </View>
+              {/* Boutons de validation et d'annulation */}
+              <View style={styles.modalBtnGroup}>
+                <Button
+                  label={tr('Valider le nouveau mot de passe', 'تأكيد كلمة المرور الجديدة', 'Confirm new password')}
+                  onPress={submitResetPassword}
+                  loading={resetBusy}
+                />
+                <Button
+                  label={t('annuler')}
+                  variant="secondary"
+                  onPress={() => setResetModal(false)}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
 
       {/* MODALE 5 — SUCCÈS RÉINITIALISATION MOT DE PASSE : carte centrée récapitulant les nouveaux accès */}
@@ -1036,43 +1175,57 @@ export default function ChildrenScreen() {
         animationType="fade"
         onRequestClose={() => setResetSuccessCreds(null)}
       >
-        <View style={styles.backdropCenter}>
+        <KeyboardModalContainer visible={!!resetSuccessCreds} placement="center">
           <View style={styles.credCard}>
-            {/* Icône clé vert forêt */}
-            <View style={styles.credIconWrap}>
-              <Ionicons name="key" size={44} color={colors.forest} />
-            </View>
-
-            <Text style={styles.credTitle}>Mot de passe réinitialisé !</Text>
-            <Text style={styles.credSub}>
-              Transmettez ce nouveau mot de passe temporaire à votre enfant :
-            </Text>
-
-            {/* Encadré récapitulatif nom, email et nouveau mot de passe temporaire */}
-            <View style={styles.credBox}>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Nom :</Text>
-                <Text style={styles.credValue}>{resetSuccessCreds?.name}</Text>
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={styles.credCardScroll}
+            >
+              {/* Icône clé vert forêt */}
+              <View style={styles.credIconWrap}>
+                <Ionicons name="key" size={44} color={colors.forest} />
               </View>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Email :</Text>
-                <Text style={styles.credValue}>{resetSuccessCreds?.email}</Text>
-              </View>
-              <View style={styles.credLine}>
-                <Text style={styles.credLabel}>Nouveau mot de passe :</Text>
-                <Text style={[styles.credValue, { fontWeight: '800' }]}>
-                  {resetSuccessCreds?.pass}
-                </Text>
-              </View>
-            </View>
 
-            {/* Bouton de fermeture une fois les accès notés par le Parent */}
-            <Button
-              label="C'est noté, fermer"
-              onPress={() => setResetSuccessCreds(null)}
-            />
+              <Text style={styles.credTitle}>
+                {tr('Mot de passe réinitialisé !', 'تم إعادة تعيين كلمة المرور!', 'Password Reset!')}
+              </Text>
+              <Text style={styles.credSub}>
+                {tr(
+                  'Transmettez ce nouveau mot de passe temporaire à votre enfant :',
+                  'سلّم كلمة المرور المؤقتة الجديدة لطفلك:',
+                  'Share this new temporary password with your child:'
+                )}
+              </Text>
+
+              {/* Encadré récapitulatif nom, email et nouveau mot de passe temporaire */}
+              <View style={styles.credBox}>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Nom :', 'الاسم:', 'Name:')}</Text>
+                  <Text style={styles.credValue}>{resetSuccessCreds?.name}</Text>
+                </View>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Email :', 'البريد:', 'Email:')}</Text>
+                  <Text style={styles.credValue}>{resetSuccessCreds?.email}</Text>
+                </View>
+                <View style={[styles.credLine, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                  <Text style={styles.credLabel}>{tr('Nouveau mot de passe :', 'كلمة المرور الجديدة:', 'New password:')}</Text>
+                  <Text style={[styles.credValue, { fontWeight: '800' }]}>
+                    {resetSuccessCreds?.pass}
+                  </Text>
+                </View>
+              </View>
+
+              {/* Bouton de fermeture une fois les accès notés par le Parent */}
+              <View style={{ width: '100%' }}>
+                <Button
+                  label={tr("C'est noté, fermer", 'تم الحفظ، إغلاق', 'Got it, close')}
+                  onPress={() => setResetSuccessCreds(null)}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
     </Screen>
   );
@@ -1292,7 +1445,12 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    paddingBottom: 32,
+    paddingBottom: 16,
+    maxHeight: '92%',
+  },
+  modalScrollBody: {
+    paddingBottom: 12,
+    gap: 6,
   },
   modalHeader: {
     flexDirection: 'row',
@@ -1331,9 +1489,13 @@ const styles = StyleSheet.create({
   },
   credCard: {
     width: '100%',
+    maxWidth: 420,
+    maxHeight: '90%',
     backgroundColor: colors.white,
     borderRadius: 22,
-    padding: 24,
+    padding: 22,
+  },
+  credCardScroll: {
     alignItems: 'center',
   },
   credIconWrap: {

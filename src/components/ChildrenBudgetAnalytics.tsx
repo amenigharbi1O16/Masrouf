@@ -440,19 +440,25 @@ export function ChildrenBudgetAnalytics({
 
       {/* 2. SECTION : HISTORIQUE COMPARATIF MULTI-MOIS — Titre et sous-titre explicatif */}
       <View style={[styles.sectionHeader, { marginTop: 24 }]}>
-        <SectionTitle>
-          {isRTL ? 'مقارنة تاريخية لاستهلاك الأبناء عبر الأشهر' : 'Comparaison historique de consommation entre les mois'}
+        <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
+          {isRTL
+            ? 'مقارنة تاريخية لاستهلاك الأبناء عبر الأشهر'
+            : langue === 'en'
+            ? 'Historical monthly child spending comparison'
+            : 'Comparaison historique de consommation entre les mois'}
         </SectionTitle>
-        <Text style={styles.sectionSubtitle}>
+        <Text style={[styles.sectionSubtitle, { textAlign: isRTL ? 'right' : 'left' }]}>
           {isRTL
             ? 'رسم بياني يعتمد على البيانات الحقيقية المحفوظة في قاعدة البيانات لمقارنة استهلاك الميزانية من شهر لآخر.'
+            : langue === 'en'
+            ? 'Comparison charts built from real recorded data across recent months.'
             : 'Graphiques comparatifs construits à partir des données réelles enregistrées dans la base de données.'}
         </Text>
       </View>
 
       {/* Sélecteur par onglets/pilules de l'enfant actif (affiché uniquement si le foyer compte plusieurs enfants) */}
       {childrenList.length > 1 && (
-        <View style={styles.childTabs}>
+        <View style={[styles.childTabs, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           {childrenList.map((ch) => {
             const isSelected = ch.id === activeChild?.id;
             return (

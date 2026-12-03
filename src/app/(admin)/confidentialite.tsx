@@ -101,11 +101,8 @@ export default function PrivacyScreen() {
       back
       onBack={() => router.replace('/(admin)/dashboard')}
     >
-      {/* Zone défilable verticalement contenant l'introduction et les 4 cartes de garanties */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingBottom: 36 }}
-      >
+      {/* Zone principale (défilement géré directement par le gabarit Screen) */}
+      <View style={{ paddingBottom: 36 }}>
         {/* Surtitre grisé indiquant le contexte sécurité du foyer */}
         <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
           SÉCURITÉ & DONNÉES PRIVÉES · FOYER
@@ -160,7 +157,7 @@ export default function PrivacyScreen() {
             </View>
           ))}
         </View>
-      </ScrollView>
+      </View>
     </Screen>
   );
 }

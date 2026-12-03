@@ -46,12 +46,15 @@ import React, { useMemo, useState } from 'react';
 import {
   Alert,
   Modal,
+  Platform,
   ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View,
 } from 'react-native';
+// Conteneur clavier sécurisé multi-plateforme (Android / iOS / Web) + verrou directionnel LTR pour modales
+import { KeyboardModalContainer } from '@/components/KeyboardModalContainer';
 // Gabarit de page standard Masrouf avec barre d'en-tête traduite et bouton retour
 import { Screen } from '@/components/Screen';
 // Composants UI atomiques : bannière erreur (`AlertBanner`), boutons (`Button`), surtitre (`Eyebrow`), champ (`Input`), graphique 6 mois (`PillBarChart`), titres (`SectionTitle`) et `Body`
@@ -86,8 +89,12 @@ export default function FamilyBudgetAnalysesScreen() {
   const router = useRouter();
   // Base locale SQLite, profil Parent (`me`), budget sélectionné et actions de sauvegarde budgétaire
   const { db, me, selectedBudget, actions } = useStore();
-  // Outils de traduction, sens droite-à-gauche et langue active (pour libellés du graphique)
+  // Outils de traduction, sens droite-à-gauche et langue active (FR / AR / EN)
   const { t, isRTL, langue } = useTranslation();
+
+  // Helper trilingue garantissant un affichage complet en FR, AR et EN
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // Bornes calendaires du mois civil courant (`AAAA-MM-01` à `AAAA-MM-dernierJour`)
   const now = new Date();
@@ -328,19 +335,20 @@ export default function FamilyBudgetAnalysesScreen() {
       back
       onBack={() => router.replace('/(tabs)')}
     >
-      {/* Zone défilable regroupant jauge globale, catégories, graphique 6 mois et suivi enfants */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.container}
-      >
+      {/* Zone principale (le défilement vertical est assuré directement par le gabarit Screen) */}
+      <View style={styles.container}>
         {/* Surtitre contextuel aligné selon le sens de lecture */}
         <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
-          ANALYTIQUE & CONTRÔLE BUDGÉTAIRE
+          {tr(
+            'ANALYTIQUE & CONTRÔLE BUDGÉTAIRE',
+            'التحليلات ومراقبة الميزانية',
+            'ANALYTICS & BUDGET CONTROL'
+          )}
         </Eyebrow>
 
         {/* CARTE DE JAUGE BUDGÉTAIRE MENSUELLE : fond vert forêt, montant global, barre et badge d'état */}
         <View style={styles.budgetHeroCard}>
-          {/* En-tête de la carte héro : mois + montant à gauche, bouton « Ajuster » à droite */}
+          {/* En-tête de la carte héro : mois + montant, bouton « Ajuster » */}
           <View
             style={[
               styles.budgetHeroHeader,
@@ -348,22 +356,26 @@ export default function FamilyBudgetAnalysesScreen() {
             ]}
           >
             <View>
-              <Text style={styles.budgetMonthLabel}>
-                BUDGET DU MOIS ({currentMonthKey})
+              <Text style={[styles.budgetMonthLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
+                {tr(
+                  `BUDGET DU MOIS (${currentMonthKey})`,
+                  `ميزانية الشهر (${currentMonthKey})`,
+                  `MONTHLY BUDGET (${currentMonthKey})`
+                )}
               </Text>
-              <Text style={styles.budgetHeroTotal}>
+              <Text style={[styles.budgetHeroTotal, { textAlign: isRTL ? 'right' : 'left' }]}>
                 {formatTND(totalBudgeted)}
               </Text>
             </View>
 
             {/* Bouton translucide vert menthe ouvrant la modale de modification du budget */}
             <TouchableOpacity
-              style={styles.editBudgetBtn}
+              style={[styles.editBudgetBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
               onPress={handleOpenBudgetModal}
               activeOpacity={0.8}
             >
               <Ionicons name="pencil" size={16} color={colors.mint} />
-              <Text style={styles.editBudgetBtnText}>Ajuster</Text>
+              <Text style={styles.editBudgetBtnText}>{tr('Ajuster', 'تعديل', 'Adjust')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -379,30 +391,50 @@ export default function FamilyBudgetAnalysesScreen() {
           </View>
 
           {/* Ligne de légende sous la jauge : montant dépensé (%) vs reste ou dépassement */}
-          <View style={styles.budgetLegendRow}>
+          <View style={[styles.budgetLegendRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
             <Text style={styles.legendSpent}>
-              Dépensé : {formatTND(totalSpent)} ({percentUsed}%)
+              {tr(
+                `Dépensé : ${formatTND(totalSpent)} (${percentUsed}%)`,
+                `المصروف : ${formatTND(totalSpent)} (${percentUsed}%)`,
+                `Spent: ${formatTND(totalSpent)} (${percentUsed}%)`
+              )}
             </Text>
             <Text style={styles.legendRemaining}>
               {isOverBudget
-                ? `Dépassement de ${formatTND(totalSpent - totalBudgeted)}`
-                : `Reste : ${formatTND(remaining)}`}
+                ? tr(
+                    `Dépassement de ${formatTND(totalSpent - totalBudgeted)}`,
+                    `تجاوز بمقدار ${formatTND(totalSpent - totalBudgeted)}`,
+                    `Exceeded by ${formatTND(totalSpent - totalBudgeted)}`
+                  )
+                : tr(
+                    `Reste : ${formatTND(remaining)}`,
+                    `المتبقي : ${formatTND(remaining)}`,
+                    `Remaining: ${formatTND(remaining)}`
+                  )}
             </Text>
           </View>
 
           {/* Badge récapitulatif : bannière rouge si dépassement, bannière menthe si sous contrôle */}
           {isOverBudget ? (
-            <View style={styles.budgetAlertBadge}>
+            <View style={[styles.budgetAlertBadge, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
               <Ionicons name="warning" size={16} color={colors.coral} />
-              <Text style={styles.budgetAlertText}>
-                Attention : Votre foyer a dépassé le budget prévu ce mois-ci.
+              <Text style={[styles.budgetAlertText, { textAlign: isRTL ? 'right' : 'left' }]}>
+                {tr(
+                  'Attention : Votre foyer a dépassé le budget prévu ce mois-ci.',
+                  'تنبيه: لقد تجاوزت الأسرة الميزانية المخططة لهذا الشهر.',
+                  'Warning: Your household exceeded this month’s planned budget.'
+                )}
               </Text>
             </View>
           ) : (
-            <View style={styles.budgetGoodBadge}>
-              <Ionicons name="checkmark-circle" size={16} color={colors.mint} />
-              <Text style={styles.budgetGoodText}>
-                Budget sous contrôle. Continuez ainsi !
+            <View style={[styles.budgetGoodBadge, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+              <Ionicons name="checkmark-circle" size={16} color={colors.forest} />
+              <Text style={[styles.budgetGoodText, { textAlign: isRTL ? 'right' : 'left' }]}>
+                {tr(
+                  'Budget sous contrôle. Continuez ainsi !',
+                  'الميزانية تحت السيطرة. أحسنت!',
+                  'Budget under control. Keep it up!'
+                )}
               </Text>
             </View>
           )}
@@ -423,16 +455,18 @@ export default function FamilyBudgetAnalysesScreen() {
           >
             <Ionicons name="wallet-outline" size={32} color={colors.forest} style={{ marginBottom: 6 }} />
             <Text style={{ fontSize: 15, fontWeight: '700', color: colors.forest, marginBottom: 4, textAlign: 'center' }}>
-              {isRTL ? 'لم يتم تحديد أي ميزانية لهذا الشهر' : 'Aucun budget défini pour ce mois'}
+              {tr('Aucun budget défini pour ce mois', 'لم يتم تحديد أي ميزانية لهذا الشهر', 'No budget set for this month')}
             </Text>
             <Text style={{ fontSize: 12, color: colors.muted, textAlign: 'center', marginBottom: 12 }}>
-              {isRTL
-                ? 'حدد ميزانية الشهر لتتبع النفقات وإدارة مصروف الأبناء.'
-                : 'Fixez votre Budget du mois pour suivre vos dépenses et allouer l’argent de vos enfants.'}
+              {tr(
+                'Fixez votre Budget du mois pour suivre vos dépenses et allouer l’argent de vos enfants.',
+                'حدد ميزانية الشهر لتتبع النفقات وإدارة مصروف الأبناء.',
+                'Set your monthly budget to track expenses and manage children allowances.'
+              )}
             </Text>
             {/* Bouton principal ouvrant la modale de définition du budget mensuel */}
             <Button
-              label={isRTL ? 'تحديد ميزانية الشهر' : 'Définir le budget du mois'}
+              label={tr('Définir le budget du mois', 'تحديد ميزانية الشهر', 'Set monthly budget')}
               onPress={handleOpenBudgetModal}
             />
           </View>
@@ -440,13 +474,19 @@ export default function FamilyBudgetAnalysesScreen() {
 
         {/* RÉPARTITION PAR CATÉGORIE : cartes détaillant consommation, reste et enveloppe prévue */}
         <View style={styles.sectionWrap}>
-          <SectionTitle>Dépenses par catégorie</SectionTitle>
+          <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
+            {tr('Dépenses par catégorie', 'المصاريف حسب الفئة', 'Expenses by category')}
+          </SectionTitle>
 
           {categoryStats.length === 0 ? (
             // État vide si aucune dépense ni enveloppe allouée ce mois-ci
             <View style={styles.emptyCard}>
               <Text style={styles.emptyText}>
-                Aucune transaction enregistrée pour ce mois-ci.
+                {tr(
+                  'Aucune transaction enregistrée pour ce mois-ci.',
+                  'لم يتم تسجيل أي معاملة لهذا الشهر.',
+                  'No transactions recorded for this month.'
+                )}
               </Text>
             </View>
           ) : (
@@ -481,15 +521,15 @@ export default function FamilyBudgetAnalysesScreen() {
                     ]}
                   >
                     {/* Ligne supérieure : nom de catégorie (+ pastille rouge « Dépassement » si dépassée) et montant dépensé */}
-                    <View style={styles.catHeader}>
-                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    <View style={[styles.catHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+                      <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', alignItems: 'center', gap: 6 }}>
                         <Text style={[styles.catName, isCatExceeded && { color: colors.coral }]}>
                           {cat.name}
                         </Text>
                         {isCatExceeded ? (
                           <View style={styles.catExceededPill}>
                             <Text style={styles.catExceededPillText}>
-                              {isRTL ? 'تجاوز' : 'Dépassement'}
+                              {tr('Dépassement', 'تجاوز', 'Exceeded')}
                             </Text>
                           </View>
                         ) : null}
@@ -516,31 +556,33 @@ export default function FamilyBudgetAnalysesScreen() {
                     <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
                       {isCatExceeded ? (
                         <Text style={[styles.catPct, { color: colors.coral, fontWeight: '700' }]}>
-                          {isRTL
-                            ? `تجاوز الميزانية بمقدار +${formatTND(catOverAmount)} (${cat.consumedPct.toFixed(0)}%)`
-                            : `Dépassement de +${formatTND(catOverAmount)} (${cat.consumedPct.toFixed(0)}%)`}
+                          {tr(
+                            `Dépassement de +${formatTND(catOverAmount)} (${cat.consumedPct.toFixed(0)}%)`,
+                            `تجاوز الميزانية بمقدار +${formatTND(catOverAmount)} (${cat.consumedPct.toFixed(0)}%)`,
+                            `Over by +${formatTND(catOverAmount)} (${cat.consumedPct.toFixed(0)}%)`
+                          )}
                         </Text>
                       ) : hasBudget ? (
                         <Text style={[styles.catPct, { color: colors.forest, fontWeight: '600' }]}>
-                          {isRTL ? 'المستهلك : ' : 'Consommé : '}
+                          {tr('Consommé : ', 'المستهلك : ', 'Used: ')}
                           <Text style={{ fontWeight: '800' }}>{cat.consumedPct.toFixed(0)}%</Text>
                           <Text style={{ color: colors.gray, fontWeight: '500' }}>
-                            {` (${isRTL ? 'المتبقي : ' : 'Reste : '}${formatTND(cat.remaining)})`}
+                            {` (${tr('Reste : ', 'المتبقي : ', 'Left: ')}${formatTND(cat.remaining)})`}
                           </Text>
                         </Text>
                       ) : (
                         <Text style={[styles.catPct, { color: colors.gray }]}>
-                          {isRTL ? 'بدون ميزانية محددة' : 'Hors budget planifié'}
+                          {tr('Hors budget planifié', 'بدون ميزانية محددة', 'Outside planned budget')}
                         </Text>
                       )}
 
                       {hasBudget ? (
                         <Text style={[styles.catPct, { color: isCatExceeded ? colors.coral : colors.gray, fontWeight: '600' }]}>
-                          {isRTL ? 'المخطط : ' : 'Prévu : '}{cat.plannedPct}% ({formatTND(cat.plannedAmount)})
+                          {tr('Prévu : ', 'المخطط : ', 'Planned: ')}{cat.plannedPct}% ({formatTND(cat.plannedAmount)})
                         </Text>
                       ) : (
                         <Text style={[styles.catPct, { color: colors.gray }]}>
-                          {cat.shareOfTotal > 0 ? `${cat.shareOfTotal}% des dépenses` : ''}
+                          {cat.shareOfTotal > 0 ? tr(`${cat.shareOfTotal}% des dépenses`, `${cat.shareOfTotal}% من المصاريف`, `${cat.shareOfTotal}% of expenses`) : ''}
                         </Text>
                       )}
                     </View>
@@ -592,27 +634,30 @@ export default function FamilyBudgetAnalysesScreen() {
             currentMonthKey={currentMonthKey}
           />
         </View>
-      </ScrollView>
+      </View>
 
-      {/* MODAL ÉDITION BUDGET FAMILIAL : bottom sheet pour fixer ou ajuster le Budget du mois */}
+      {/* MODAL ÉDITION BUDGET FAMILIAL : bottom sheet défilant avec protection clavier iOS/Android/Web */}
       <Modal
         visible={budgetModal}
         transparent
         animationType="slide"
         onRequestClose={() => setBudgetModal(false)}
       >
-        {/* Fond sombre semi-transparent fermant visuellement l'arrière-plan */}
-        <View style={styles.backdrop}>
+        <KeyboardModalContainer visible={budgetModal} placement="bottom">
           {/* Feuille blanche inférieure arrondie en haut */}
           <View style={styles.sheet}>
             {/* En-tête de la modale : titre, mois cible et bouton croix */}
-            <View style={styles.modalHeader}>
-              <View>
-                <Text style={styles.modalTitle}>
-                  {isRTL ? 'تحديد ميزانية الشهر' : 'Fixer le Budget du mois'}
+            <View style={[styles.modalHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.modalTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr('Fixer le Budget du mois', 'تحديد ميزانية الشهر', 'Set Monthly Budget')}
                 </Text>
-                <Text style={styles.modalSub}>
-                  {isRTL ? `ميزانية الشهر لـ ${currentMonthKey}` : `Plafond global du foyer pour ${currentMonthKey}`}
+                <Text style={[styles.modalSub, { textAlign: isRTL ? 'right' : 'left' }]}>
+                  {tr(
+                    `Plafond global du foyer pour ${currentMonthKey}`,
+                    `ميزانية الشهر لـ ${currentMonthKey}`,
+                    `Household monthly limit for ${currentMonthKey}`
+                  )}
                 </Text>
               </View>
               <TouchableOpacity
@@ -623,39 +668,50 @@ export default function FamilyBudgetAnalysesScreen() {
               </TouchableOpacity>
             </View>
 
-            {/* Bannière d'erreur rouge affichée si le montant saisi est invalide (<= 0 ou NaN) */}
-            {budgetError ? (
-              <AlertBanner tone="danger" title={t('erreur')} detail={budgetError} />
-            ) : null}
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
+              contentContainerStyle={{ paddingBottom: 10 }}
+            >
+              {/* Bannière d'erreur rouge affichée si le montant saisi est invalide (<= 0 ou NaN) */}
+              {budgetError ? (
+                <AlertBanner tone="danger" title={t('erreur')} detail={budgetError} />
+              ) : null}
 
-            {/* Champ de saisie numérique décimal du plafond mensuel en Dinars Tunisiens */}
-            <Input
-              label="Budget du mois (TND)"
-              value={budgetAmount}
-              onChangeText={(txt) => {
-                setBudgetAmount(txt);
-                setBudgetError('');
-              }}
-              keyboardType="decimal-pad"
-              placeholder="Ex: 1200.000"
-              autoFocus
-            />
+              {/* Champ de saisie numérique décimal du plafond mensuel en Dinars Tunisiens */}
+              <Input
+                label={tr('Budget du mois (TND)', 'ميزانية الشهر (د.ت)', 'Monthly budget (TND)')}
+                value={budgetAmount}
+                onChangeText={(txt) => {
+                  setBudgetAmount(txt);
+                  setBudgetError('');
+                }}
+                keyboardType="decimal-pad"
+                placeholder="Ex: 1200.000"
+                autoFocus
+              />
 
-            {/* Boutons Enregistrer (avec indicateur de chargement) et Annuler */}
-            <View style={styles.modalBtnGroup}>
-              <Button
-                label="Enregistrer le budget du mois"
-                onPress={handleSaveBudget}
-                loading={budgetBusy}
-              />
-              <Button
-                label="Annuler"
-                variant="secondary"
-                onPress={() => setBudgetModal(false)}
-              />
-            </View>
+              {/* Boutons Enregistrer (avec indicateur de chargement) et Annuler */}
+              <View style={styles.modalBtnGroup}>
+                <Button
+                  label={tr(
+                    'Enregistrer le budget du mois',
+                    'حفظ ميزانية الشهر',
+                    'Save monthly budget'
+                  )}
+                  onPress={handleSaveBudget}
+                  loading={budgetBusy}
+                />
+                <Button
+                  label={t('annuler')}
+                  variant="secondary"
+                  onPress={() => setBudgetModal(false)}
+                />
+              </View>
+            </ScrollView>
           </View>
-        </View>
+        </KeyboardModalContainer>
       </Modal>
     </Screen>
   );
@@ -906,7 +962,8 @@ const styles = StyleSheet.create({
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
     padding: 20,
-    paddingBottom: 32,
+    paddingBottom: 16,
+    maxHeight: '92%',
   },
   modalHeader: {
     flexDirection: 'row',

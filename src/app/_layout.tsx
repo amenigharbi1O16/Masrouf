@@ -43,6 +43,8 @@ import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 // React core et hook useEffect pour surveiller en continu les changements de session et d'écran
 import React, { useEffect } from 'react';
+// Conteneur natif verrouillant le sens de mise en page à LTR côté Yoga pour éviter la double inversion RTL
+import { View } from 'react-native';
 // Fournisseur SafeArea : mesure et propage les marges matérielles (encoche, barre d'accueil) à toute l'application
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 // Fournisseur de contexte contrôlant l'ouverture/fermeture du menu tiroir latéral affiché par-dessus les écrans
@@ -175,18 +177,20 @@ export default function RootLayout() {
           {/* Fournisseur d'état du menu tiroir latéral accessible depuis l'icône hamburger */}
           <DrawerProvider>
             {/* Gardien de navigation : affiche `LoadingScreen` ou redirige selon le rôle et le statut de session */}
-            <Gate>
-              {/* Pile de navigation Expo Router : masque l'en-tête natif, anime les transitions par fondu montant et applique le fond sable #F5F3ED */}
-              <Stack
-                screenOptions={{
-                  headerShown: false,
-                  animation: 'fade_from_bottom',
-                  contentStyle: { backgroundColor: '#F5F3ED' },
-                }}
-              />
-              {/* Tiroir latéral glissant superposé aux écrans (menu personnalisé Parent ou Utilisateur / Enfant) */}
-              <DrawerHost />
-            </Gate>
+            <View style={{ flex: 1, direction: 'ltr' }}>
+              <Gate>
+                {/* Pile de navigation Expo Router : masque l'en-tête natif, anime les transitions par fondu montant et applique le fond sable #F5F3ED */}
+                <Stack
+                  screenOptions={{
+                    headerShown: false,
+                    animation: 'fade_from_bottom',
+                    contentStyle: { backgroundColor: '#F5F3ED' },
+                  }}
+                />
+                {/* Tiroir latéral glissant superposé aux écrans (menu personnalisé Parent ou Utilisateur / Enfant) */}
+                <DrawerHost />
+              </Gate>
+            </View>
           </DrawerProvider>
         </LanguageProvider>
       </StoreProvider>

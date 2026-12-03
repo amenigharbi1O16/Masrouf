@@ -86,8 +86,11 @@ export default function RegistrationScreen() {
   const params = useLocalSearchParams<{ type?: string }>();
   // Méthode d'enregistrement de compte fournie par le contexte d'authentification
   const { register } = useAuth();
-  // Fonctions de traduction et sens de lecture (LTR / RTL)
-  const { t, isRTL } = useTranslation();
+  // Fonctions de traduction, langue courante et sens de lecture (LTR / RTL)
+  const { t, isRTL, langue } = useTranslation();
+
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // Type de compte choisi : Personnel ('user') par défaut ou Famille ('parent') selon la sélection de l'accueil ou le clic utilisateur
   const [accountType, setAccountType] = useState<'personal' | 'family'>(
@@ -183,11 +186,17 @@ export default function RegistrationScreen() {
       </SectionTitle>
 
       {/* Sélecteur de Type de Compte Interactif : deux onglets tactiles côte à côte (Personnel en vert vs Famille en bleu) */}
-      <View style={styles.typeSelectorContainer}>
+      <View
+        style={[
+          styles.typeSelectorContainer,
+          { flexDirection: isRTL ? 'row-reverse' : 'row' },
+        ]}
+      >
         {/* Option 1 : Compte Personnel (bordure verte et fond #EAF7F0 lorsqu'il est actif) */}
         <TouchableOpacity
           style={[
             styles.typeOption,
+            { flexDirection: isRTL ? 'row-reverse' : 'row' },
             accountType === 'personal' && styles.typeOptionActivePersonal,
           ]}
           onPress={() => setAccountType('personal')}
@@ -212,6 +221,7 @@ export default function RegistrationScreen() {
         <TouchableOpacity
           style={[
             styles.typeOption,
+            { flexDirection: isRTL ? 'row-reverse' : 'row' },
             accountType === 'family' && styles.typeOptionActiveFamily,
           ]}
           onPress={() => setAccountType('family')}
@@ -237,6 +247,7 @@ export default function RegistrationScreen() {
       <View
         style={[
           styles.accountNotice,
+          { flexDirection: isRTL ? 'row-reverse' : 'row' },
           accountType === 'family'
             ? { backgroundColor: '#E3F2FD', borderColor: '#90CAF9' }
             : { backgroundColor: '#EAF7F0', borderColor: '#A5D6A7' },
@@ -250,12 +261,23 @@ export default function RegistrationScreen() {
         <Text
           style={[
             styles.accountNoticeText,
-            { color: accountType === 'family' ? '#0D47A1' : colors.forest },
+            {
+              color: accountType === 'family' ? '#0D47A1' : colors.forest,
+              textAlign: isRTL ? 'right' : 'left',
+            },
           ]}
         >
           {accountType === 'family'
-            ? 'Compte Parent : Accès complet à l’Espace Personnel et à l’Espace Familial'
-            : 'Compte Personnel : Gestion individuelle autonome de vos achats et budgets'}
+            ? tr(
+                'Compte Parent : Accès complet à l’Espace Personnel et à l’Espace Familial',
+                'حساب الولي: وصول كامل إلى المساحة الشخصية والمساحة العائلية',
+                'Parent Account: Full access to both Personal and Family Spaces'
+              )
+            : tr(
+                'Compte Personnel : Gestion individuelle autonome de vos achats et budgets',
+                'حساب شخصي: إدارة فردية مستقلة لمشترياتك وميزانيتك',
+                'Personal Account: Independent management of your purchases and budgets'
+              )}
         </Text>
       </View>
 

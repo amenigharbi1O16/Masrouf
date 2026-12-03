@@ -221,7 +221,7 @@ export function AdminDrawer() {
       onRequestClose={close}
       statusBarTranslucent
     >
-      <View style={StyleSheet.absoluteFill}>
+      <View style={[StyleSheet.absoluteFill, { direction: 'ltr' }]}>
         {/* Voile sombre transparent fermant le tiroir au clic */}
         <Animated.View
           style={[
@@ -239,13 +239,19 @@ export function AdminDrawer() {
             isRTL
               ? {
                 right: 0,
+                left: undefined,
                 borderTopLeftRadius: radius.hero,
                 borderBottomLeftRadius: radius.hero,
+                borderTopRightRadius: 0,
+                borderBottomRightRadius: 0,
               }
               : {
                 left: 0,
+                right: undefined,
                 borderTopRightRadius: radius.hero,
                 borderBottomRightRadius: radius.hero,
+                borderTopLeftRadius: 0,
+                borderBottomLeftRadius: 0,
               },
             {
               width: drawerW,
@@ -256,6 +262,7 @@ export function AdminDrawer() {
           {/* Défilement vertical pour assurer la compatibilité sur tous les écrans */}
           <ScrollView
             showsVerticalScrollIndicator
+            keyboardShouldPersistTaps="handled"
             contentContainerStyle={[
               styles.scrollContent,
               {
@@ -384,8 +391,13 @@ export function AdminDrawer() {
                 }}
                 activeOpacity={0.8}
               >
-                {/* Icône de sortie rouge corail */}
-                <Ionicons name="log-out-outline" size={20} color={colors.coral} />
+                {/* Icône de sortie rouge corail retournée en miroir en arabe RTL */}
+                <Ionicons
+                  name="log-out-outline"
+                  size={20}
+                  color={colors.coral}
+                  style={{ transform: [{ scaleX: isRTL ? -1 : 1 }] }}
+                />
                 {/* Libellé traduit « Déconnexion » en rouge corail */}
                 <Text style={styles.logoutText}>{t('deconnexion')}</Text>
               </TouchableOpacity>

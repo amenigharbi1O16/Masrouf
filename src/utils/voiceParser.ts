@@ -533,6 +533,81 @@ export function extractExpenseName(
 }
 
 /**
+ * Normalise l'orthographe arabe (hamzas et finales) pour comparer des prénoms avec tolérance.
+ */
+function normalizeArabicName(s: string): string {
+  return s
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ى/g, 'ي')
+    .replace(/ة/g, 'ه')
+    .trim();
+}
+
+const COMMON_NAME_EQUIVALENTS: Array<[string[], string[]]> = [
+  [['youssef', 'yousef', 'yousuf', 'joseph'], ['يوسف']],
+  [['yassine', 'yacine', 'yasin'], ['ياسين']],
+  [['salma'], ['سلمى', 'سلمه', 'سلما']],
+  [['ahmed', 'ahmad'], ['أحمد', 'احمد']],
+  [['mohamed', 'mohammed', 'muhammad'], ['محمد']],
+  [['adam'], ['آدم', 'ادم']],
+  [['sarah', 'sara'], ['سارة', 'ساره']],
+  [['mariem', 'meriem', 'maryem', 'mariam'], ['مريم']],
+  [['yasmine', 'yasmin'], ['ياسمين']],
+  [['amine', 'amin'], ['أمين', 'امين']],
+  [['omar', 'oumar'], ['عمر']],
+  [['ali'], ['علي']],
+  [['nour'], ['نور']],
+  [['lina'], ['لينا']],
+  [['mehdi', 'mahdi'], ['مهدي']],
+  [['rayen', 'rayan', 'rayane'], ['ريان']],
+  [['malek', 'malak'], ['مالك', 'ملاك']],
+  [['aziz'], ['عزيز']],
+  [['karim'], ['كريم']],
+  [['ines'], ['إيناس', 'ايناس']],
+  [['rania'], ['رانيا']],
+  [['eyad', 'iyad'], ['إياد', 'اياد']],
+  [['eya', 'aya'], ['آية', 'ايه', 'ايا']],
+  [['sami'], ['سامي']],
+  [['khalil'], ['خليل']],
+];
+
+/**
+ * Vérifie si le prénom d'un enfant (en alphabet latin ou arabe) correspond au texte dicté,
+ * y compris avec préposition arabe (« ليوسف ») ou équivalence bilingue (« Youssef » <-> « يوسف »).
+ */
+function childMatchesSpokenText(childName: string, combinedText: string): boolean {
+  const firstRaw = (childName || '').trim().split(/\s+/)[0] || '';
+  if (!firstRaw) return false;
+  const firstLower = firstRaw.toLowerCase();
+  const normalizedCombined = normalizeArabicName(combinedText.toLowerCase());
+
+  if (normalizedCombined.includes(firstLower)) return true;
+
+  const firstAr = normalizeArabicName(firstLower);
+  if (normalizedCombined.includes(firstAr) || normalizedCombined.includes(`ل${firstAr}`)) {
+    return true;
+  }
+
+  for (const [latVariants, arVariants] of COMMON_NAME_EQUIVALENTS) {
+    const matchesChildLat = latVariants.includes(firstLower);
+    const matchesChildAr = arVariants.some((a) => normalizeArabicName(a) === firstAr);
+    if (!matchesChildLat && !matchesChildAr) continue;
+
+    for (const lat of latVariants) {
+      if (normalizedCombined.includes(lat)) return true;
+    }
+    for (const ar of arVariants) {
+      const nAr = normalizeArabicName(ar);
+      if (normalizedCombined.includes(nAr) || normalizedCombined.includes(`ل${nAr}`)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+/**
  * MISSION PRINCIPALE DU MODULE : parseVoiceInput
  * Analyse la phrase (voix ou saisie libre) et retourne un objet structuré et modifiable.
  *
@@ -604,12 +679,11 @@ export function parseVoiceInput(
       lowerCombined.includes('بنتي') ||
       lowerCombined.includes('enfant'));
 
-  // Recherche explicite d'un enfant par son prénom
+  // Recherche explicite d'un enfant par son prénom (latin, arabe, préfixé « لـ » ou équivalent bilingue)
   let matchedChild: User | undefined;
   for (const ch of children) {
     const childName = typeof ch.name === 'string' ? ch.name : String(ch.name || '');
-    const childFirstName = childName.toLowerCase().split(' ')[0];
-    if (lowerCombined.includes(childFirstName)) {
+    if (childMatchesSpokenText(childName, lowerCombined)) {
       matchedChild = ch;
       break;
     }

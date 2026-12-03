@@ -168,67 +168,70 @@ export function SelectField({
         animationType="slide"
         onRequestClose={() => setOpen(false)}
       >
-        {/* Fond semi-transparent vert foncé assombrissant l'arrière-plan : ferme la modale au toucher */}
-        <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
+        <View style={{ flex: 1, direction: 'ltr' }}>
+          {/* Fond semi-transparent vert foncé assombrissant l'arrière-plan : ferme la modale au toucher */}
+          <Pressable style={styles.backdrop} onPress={() => setOpen(false)} />
 
-        {/* Conteneur de la demi-feuille crème occupant au maximum 60% de la hauteur d'écran */}
-        <View style={styles.sheet}>
-          {/* Titre de la feuille modale rappelant le libellé du champ */}
-          <Text
-            style={[
-              styles.sheetTitle,
-              { textAlign: isRTL ? 'right' : 'left', writingDirection: isRTL ? 'rtl' : 'ltr' },
-            ]}
-          >
-            {label}
-          </Text>
+          {/* Conteneur de la demi-feuille crème occupant au maximum 60% de la hauteur d'écran */}
+          <View style={styles.sheet}>
+            {/* Titre de la feuille modale rappelant le libellé du champ */}
+            <Text
+              style={[
+                styles.sheetTitle,
+                { textAlign: isRTL ? 'right' : 'left', writingDirection: isRTL ? 'rtl' : 'ltr' },
+              ]}
+            >
+              {label}
+            </Text>
 
-          {/* Liste déroulante optimisée des options disponibles */}
-          <FlatList
-            data={options}
-            keyExtractor={(o) => o.value}
-            ListEmptyComponent={
-              // Message discret affiché si le tableau `options` est vide
-              <Text
-                style={[
-                  styles.empty,
-                  { textAlign: isRTL ? 'right' : 'left' },
-                ]}
-              >
-                {t('aucune_option_disponible')}
-              </Text>
-            }
-            renderItem={({ item }) => (
-              // Ligne cliquable pour une option : transmet sa valeur au parent et referme la modale
-              <Pressable
-                onPress={() => {
-                  onChange(item.value);
-                  setOpen(false);
-                }}
-                style={[
-                  styles.opt,
-                  { flexDirection: isRTL ? 'row-reverse' : 'row' },
-                ]}
-              >
-                {/* Libellé de l'option, mis en gras et vert vif s'il s'agit de la sélection courante */}
+            {/* Liste déroulante optimisée des options disponibles */}
+            <FlatList
+              data={options}
+              keyboardShouldPersistTaps="handled"
+              keyExtractor={(o) => o.value}
+              ListEmptyComponent={
+                // Message discret affiché si le tableau `options` est vide
                 <Text
                   style={[
-                    styles.optText,
-                    item.value === value && {
-                      fontWeight: '700',
-                      color: colors.green,
-                    },
+                    styles.empty,
+                    { textAlign: isRTL ? 'right' : 'left' },
                   ]}
                 >
-                  {item.label}
+                  {t('aucune_option_disponible')}
                 </Text>
-                {/* Coche verte affichée uniquement en face de l'option actuellement sélectionnée */}
-                {item.value === value ? (
-                  <Ionicons name="checkmark" size={20} color={colors.green} />
-                ) : null}
-              </Pressable>
-            )}
-          />
+              }
+              renderItem={({ item }) => (
+                // Ligne cliquable pour une option : transmet sa valeur au parent et referme la modale
+                <Pressable
+                  onPress={() => {
+                    onChange(item.value);
+                    setOpen(false);
+                  }}
+                  style={[
+                    styles.opt,
+                    { flexDirection: isRTL ? 'row-reverse' : 'row' },
+                  ]}
+                >
+                  {/* Libellé de l'option, mis en gras et vert vif s'il s'agit de la sélection courante */}
+                  <Text
+                    style={[
+                      styles.optText,
+                      item.value === value && {
+                        fontWeight: '700',
+                        color: colors.green,
+                      },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                  {/* Coche verte affichée uniquement en face de l'option actuellement sélectionnée */}
+                  {item.value === value ? (
+                    <Ionicons name="checkmark" size={20} color={colors.green} />
+                  ) : null}
+                </Pressable>
+              )}
+            />
+          </View>
         </View>
       </Modal>
     </View>

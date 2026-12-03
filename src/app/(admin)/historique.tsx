@@ -87,8 +87,10 @@ export default function FamilyHistoryScreen() {
   const router = useRouter();
   // Base de données locale synchronisée et profil Parent connecté
   const { db, me } = useStore();
-  // Outils de traduction et d'orientation droite-à-gauche (arabe)
-  const { t, isRTL } = useTranslation();
+  // Outils de traduction, langue active et orientation droite-à-gauche (arabe)
+  const { t, isRTL, langue } = useTranslation();
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // État du filtre actif dans la barre de puces ('all' = Tout, 'allocations', 'expenses' = Dépenses & Achats)
   const [filter, setFilter] = useState<FilterType>('all');
@@ -180,7 +182,11 @@ export default function FamilyHistoryScreen() {
     >
       {/* Surtitre en majuscules indiquant la vue grand livre du foyer */}
       <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
-        ACTIVITÉS & FLUX · GRAND LIVRE DU FOYER
+        {tr(
+          'ACTIVITÉS & FLUX · GRAND LIVRE DU FOYER',
+          'الأنشطة والتدفقات · السجل المالي للأسرة',
+          'ACTIVITIES & FLOWS · HOUSEHOLD LEDGER'
+        )}
       </Eyebrow>
 
       {/* Titre principal affichant le nombre total d'opérations consolidées */}
@@ -190,11 +196,15 @@ export default function FamilyHistoryScreen() {
 
       {/* Sous-titre explicatif sous l'en-tête */}
       <Body style={{ textAlign: isRTL ? 'right' : 'left', marginBottom: 14 }}>
-        Historique consolidé de toutes les opérations du foyer : allocations et dépenses.
+        {tr(
+          'Historique consolidé de toutes les opérations du foyer : allocations et dépenses.',
+          'السجل الموحد لجميع عمليات الأسرة من مخصصات ومصاريف ومشتريات.',
+          'Consolidated ledger of all household transactions: allowances and expenses.'
+        )}
       </Body>
 
       {/* FILTRES PAR TYPE : 3 puces cliquables (fond vert forêt lorsqu'actives, gris clair sinon) */}
-      <View style={styles.filterRow}>
+      <View style={[styles.filterRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
         {/* Puce 1 : Affiche toutes les opérations confondues avec compteur */}
         <TouchableOpacity
           style={[styles.filterChip, filter === 'all' && styles.filterChipActive]}
@@ -207,7 +217,7 @@ export default function FamilyHistoryScreen() {
               filter === 'all' && styles.filterChipTextActive,
             ]}
           >
-            Tout ({timeline.length})
+            {tr(`Tout (${timeline.length})`, `الكل (${timeline.length})`, `All (${timeline.length})`)}
           </Text>
         </TouchableOpacity>
 
@@ -226,7 +236,7 @@ export default function FamilyHistoryScreen() {
               filter === 'allocations' && styles.filterChipTextActive,
             ]}
           >
-            Allocations
+            {tr('Allocations', 'التحويلات', 'Allowances')}
           </Text>
         </TouchableOpacity>
 
@@ -245,27 +255,30 @@ export default function FamilyHistoryScreen() {
               filter === 'expenses' && styles.filterChipTextActive,
             ]}
           >
-            Dépenses & Achats
+            {tr('Dépenses & Achats', 'المصاريف والمشتريات', 'Expenses & Purchases')}
           </Text>
         </TouchableOpacity>
       </View>
 
-      {/* LISTE CHRONOLOGIQUE : état vide illustré ou liste défilante des cartes d'opérations */}
+      {/* LISTE CHRONOLOGIQUE : état vide illustré ou liste des cartes d'opérations */}
       {filteredTimeline.length === 0 ? (
         // Carte d'état vide affichée lorsqu'aucune opération ne correspond au filtre actif
         <View style={styles.emptyCard}>
           <Ionicons name="time-outline" size={44} color={colors.gray} />
-          <Text style={styles.emptyTitle}>Aucune activité trouvée</Text>
+          <Text style={styles.emptyTitle}>
+            {tr('Aucune activité trouvée', 'لا يوجد نشاط مسجّل', 'No activity found')}
+          </Text>
           <Text style={styles.emptySub}>
-            Les prochaines opérations enregistrées dans le foyer apparaîtront ici.
+            {tr(
+              'Les prochaines opérations enregistrées dans le foyer apparaîtront ici.',
+              'ستظهر العمليات القادمة المسجلة في الأسرة هنا.',
+              'Upcoming household operations recorded in the app will appear here.'
+            )}
           </Text>
         </View>
       ) : (
-        // Défilement vertical de toutes les entrées filtrées
-        <ScrollView
-          showsVerticalScrollIndicator={false}
-          contentContainerStyle={{ gap: 10, paddingBottom: 32 }}
-        >
+        // Liste des entrées filtrées (le défilement vertical global est géré par Screen)
+        <View style={{ gap: 10, paddingBottom: 32 }}>
           {filteredTimeline.map((item) => (
             // Carte individuelle d'opération : icône à gauche (ou droite en RTL), libellés au centre, montant à l'extrémité
             <View
@@ -300,7 +313,7 @@ export default function FamilyHistoryScreen() {
               </View>
 
               {/* Colonne montant formaté en DT à droite (ou gauche en RTL) */}
-              <View style={styles.amountCol}>
+              <View style={[styles.amountCol, { alignItems: isRTL ? 'flex-start' : 'flex-end' }]}>
                 <Text
                   style={[
                     styles.itemAmount,
@@ -312,7 +325,7 @@ export default function FamilyHistoryScreen() {
               </View>
             </View>
           ))}
-        </ScrollView>
+        </View>
       )}
     </Screen>
   );

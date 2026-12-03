@@ -86,8 +86,10 @@ export default function FamilyDashboard() {
   const { open } = useDrawer();
   // Données synchronisées SQLite (`db`), profil Parent (`me`) et nombre de notifications non lues (pastille rouge)
   const { db, me, unreadNotificationsCount } = useStore();
-  // Fonctions d'internationalisation et détection RTL pour l'arabe
-  const { t, isRTL } = useTranslation();
+  // Fonctions d'internationalisation, langue courante et détection RTL pour l'arabe
+  const { t, isRTL, langue } = useTranslation();
+  const tr = (fr: string, ar: string, en: string) =>
+    langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
   // Calcul dynamique de la période mensuelle courante pour borner budgets et dépenses du mois en cours
   const now = new Date();
@@ -168,11 +170,8 @@ export default function FamilyDashboard() {
   return (
     // Gabarit d'écran en mode `plain` pour afficher l'en-tête familial personnalisé ci-dessous
     <Screen plain title={t('espace_familial')}>
-      {/* Conteneur principal à défilement vertical */}
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.container}
-      >
+      {/* Conteneur principal (le défilement vertical global est géré par Screen) */}
+      <View style={styles.container}>
         {/* EN-TÊTE FAMILIAL : bouton menu tiroir + salutation personnalisée + cloche de notifications */}
         <View
           style={[
@@ -194,12 +193,16 @@ export default function FamilyDashboard() {
             <Text
               style={[styles.headerGreeting, { textAlign: isRTL ? 'right' : 'left' }]}
             >
-              Bonjour, {me?.name?.split(' ')[0] || 'Parent'} 👋
+              {tr(
+                `Bonjour, ${me?.name?.split(' ')[0] || 'Parent'} 👋`,
+                `مرحبًا، ${me?.name?.split(' ')[0] || 'الولي'} 👋`,
+                `Hello, ${me?.name?.split(' ')[0] || 'Parent'} 👋`
+              )}
             </Text>
             <Text
               style={[styles.headerFamily, { textAlign: isRTL ? 'right' : 'left' }]}
             >
-              {me?.familyName || 'Famille Masrouf'} · Espace Familial
+              {`${me?.familyName || 'Masrouf'} · ${t('espace_familial')}`}
             </Text>
           </View>
 
@@ -217,7 +220,7 @@ export default function FamilyDashboard() {
 
         {/* CARTE HÉRO VERT FORÊT : SYNTHÈSE DE L'ENVELOPPE ENFANTS DU BUDGET FAMILIAL */}
         <View style={styles.fundCard}>
-          {/* Ligne supérieure : badge titre à gauche et bouton d'accès rapide « Gérer budget » à droite */}
+          {/* Ligne supérieure : badge titre et bouton d'accès rapide « Gérer budget » */}
           <View
             style={[
               styles.fundCardHeader,
@@ -225,21 +228,25 @@ export default function FamilyDashboard() {
             ]}
           >
             {/* Badge translucide de l'enveloppe Enfants */}
-            <View style={styles.fundBadge}>
+            <View style={[styles.fundBadge, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
               <Ionicons name="people-outline" size={15} color={colors.mint} />
               <Text style={styles.fundBadgeText}>
-                {isRTL ? 'ميزانية فئة الأطفال · الشهر' : 'ENVELOPPE ENFANTS · BUDGET DU MOIS'}
+                {tr(
+                  'ENVELOPPE ENFANTS · BUDGET DU MOIS',
+                  'ميزانية فئة الأطفال · الشهر',
+                  'CHILDREN ENVELOPE · MONTHLY BUDGET'
+                )}
               </Text>
             </View>
             {/* Bouton pilule vert foncé redirigeant vers l'écran Budgets & Analyses */}
             <TouchableOpacity
-              style={styles.addFundsBtn}
+              style={[styles.addFundsBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
               onPress={() => router.push('/(admin)/budget-analyses')}
               activeOpacity={0.7}
             >
               <Ionicons name="pie-chart-outline" size={15} color={colors.white} />
               <Text style={styles.addFundsBtnText}>
-                {isRTL ? 'الميزانية' : 'Gérer budget'}
+                {tr('Gérer budget', 'الميزانية', 'Manage budget')}
               </Text>
             </TouchableOpacity>
           </View>
@@ -254,23 +261,25 @@ export default function FamilyDashboard() {
           <Text
             style={[styles.fundBalanceLabel, { textAlign: isRTL ? 'right' : 'left' }]}
           >
-            {isRTL
-              ? 'المبلغ المتبقي المتاح للأطفال من ميزانية الشهر'
-              : 'Disponible ce mois pour les allocations enfants'}
+            {tr(
+              'Disponible ce mois pour les allocations enfants',
+              'المبلغ المتبقي المتاح للأطفال من ميزانية الشهر',
+              'Available this month for children allowances'
+            )}
           </Text>
 
           {/* Ligne séparatrice translucide */}
           <View style={styles.fundStatsDivider} />
 
           {/* Bandeau bas en 3 colonnes : Budget catégorie, Déjà alloué, Nombre d'enfants */}
-          <View style={styles.fundStatsRow}>
+          <View style={[styles.fundStatsRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
             {/* Colonne 1 : Enveloppe budgétaire prévue pour la catégorie Enfant */}
             <View style={styles.fundStatItem}>
               <Text style={styles.fundStatVal}>
                 {formatTND(catEnfantBudget)}
               </Text>
               <Text style={styles.fundStatLbl}>
-                {isRTL ? 'ميزانية الأطفال' : 'Budget catégorie'}
+                {tr('Budget catégorie', 'ميزانية الأطفال', 'Category budget')}
               </Text>
             </View>
             <View style={styles.fundStatSep} />
@@ -280,7 +289,7 @@ export default function FamilyDashboard() {
                 {formatTND(currentEnfantSpent)}
               </Text>
               <Text style={styles.fundStatLbl}>
-                {isRTL ? 'الموزع للأطفال' : 'Déjà alloué'}
+                {tr('Déjà alloué', 'الموزع للأطفال', 'Already allocated')}
               </Text>
             </View>
             <View style={styles.fundStatSep} />
@@ -290,14 +299,14 @@ export default function FamilyDashboard() {
                 {childrenList.length}
               </Text>
               <Text style={styles.fundStatLbl}>
-                {isRTL ? 'الأطفال المسجلون' : 'Enfants'}
+                {tr('Enfants', 'الأطفال المسجلون', 'Children')}
               </Text>
             </View>
           </View>
         </View>
 
         {/* ACTIONS RAPIDES : grille de 4 tuiles blanches à pastilles colorées */}
-        <View style={styles.quickActionsRow}>
+        <View style={[styles.quickActionsRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           {/* Tuile 1 (Bleu) : Ouvre l'écran Enfants pour créer un compte enfant */}
           <TouchableOpacity
             style={styles.quickActionCard}
@@ -307,7 +316,9 @@ export default function FamilyDashboard() {
             <View style={[styles.quickActionIcon, { backgroundColor: '#E3F2FD' }]}>
               <Ionicons name="person-add" size={20} color="#1565C0" />
             </View>
-            <Text style={styles.quickActionLabel}>Ajouter Enfant</Text>
+            <Text style={styles.quickActionLabel}>
+              {tr('Ajouter Enfant', 'إضافة طفل', 'Add Child')}
+            </Text>
           </TouchableOpacity>
 
           {/* Tuile 2 (Vert menthe) : Accès à la liste complète des enfants */}
@@ -319,7 +330,9 @@ export default function FamilyDashboard() {
             <View style={[styles.quickActionIcon, { backgroundColor: '#EAF7F0' }]}>
               <Ionicons name="people" size={20} color={colors.forest} />
             </View>
-            <Text style={styles.quickActionLabel}>Mes Enfants</Text>
+            <Text style={styles.quickActionLabel}>
+              {tr('Mes Enfants', 'أطفالي', 'My Children')}
+            </Text>
           </TouchableOpacity>
 
           {/* Tuile 3 (Violet) : Accès aux graphiques et enveloppes budgétaires */}
@@ -331,7 +344,7 @@ export default function FamilyDashboard() {
             <View style={[styles.quickActionIcon, { backgroundColor: '#F3E5F5' }]}>
               <Ionicons name="pie-chart" size={20} color="#7B1FA2" />
             </View>
-            <Text style={styles.quickActionLabel}>Budgets</Text>
+            <Text style={styles.quickActionLabel}>{t('budgets')}</Text>
           </TouchableOpacity>
 
           {/* Tuile 4 (Orange) : Accès au grand livre chronologique du foyer */}
@@ -343,7 +356,7 @@ export default function FamilyDashboard() {
             <View style={[styles.quickActionIcon, { backgroundColor: '#FFF3E0' }]}>
               <Ionicons name="time" size={20} color="#E65100" />
             </View>
-            <Text style={styles.quickActionLabel}>Historique</Text>
+            <Text style={styles.quickActionLabel}>{tr('Historique', 'السجل', 'History')}</Text>
           </TouchableOpacity>
         </View>
 
@@ -356,14 +369,18 @@ export default function FamilyDashboard() {
             ]}
           >
             <SectionTitle style={{ marginBottom: 0 }}>
-              Mes Enfants ({childrenList.length})
+              {tr(
+                `Mes Enfants (${childrenList.length})`,
+                `أطفالي (${childrenList.length})`,
+                `My Children (${childrenList.length})`
+              )}
             </SectionTitle>
             {/* Lien textuel ouvrant la gestion détaillée des comptes enfants */}
             <TouchableOpacity
               onPress={() => router.push('/(admin)/enfants')}
               activeOpacity={0.7}
             >
-              <Text style={styles.seeAllText}>Gérer</Text>
+              <Text style={styles.seeAllText}>{tr('Gérer', 'إدارة', 'Manage')}</Text>
             </TouchableOpacity>
           </View>
 
@@ -373,11 +390,16 @@ export default function FamilyDashboard() {
               {/* Icône de deux personnes en contour ardoise */}
               <Ionicons name="people-outline" size={44} color={colors.gray} />
               {/* Titre d'état vide */}
-              <Text style={styles.emptyTitle}>Aucun enfant enregistré</Text>
+              <Text style={styles.emptyTitle}>
+                {tr('Aucun enfant enregistré', 'لا يوجد أطفال مسجلون', 'No children registered')}
+              </Text>
               {/* Explication incitant à la création du premier compte enfant */}
               <Text style={styles.emptySub}>
-                Créez un compte pour votre enfant afin de lui allouer de l'argent de
-                poche et lui apprendre à gérer son budget.
+                {tr(
+                  "Créez un compte pour votre enfant afin de lui allouer de l'argent de poche et lui apprendre à gérer son budget.",
+                  'أنشئ حساباً لطفلك لتخصيص مصروفه ومساعدته على تعلّم إدارة ميزانيته.',
+                  'Create an account for your child to allocate allowance and teach budget skills.'
+                )}
               </Text>
               {/* Bouton centré d'ajout d'enfant conforme à la maquette */}
               <TouchableOpacity
@@ -386,7 +408,9 @@ export default function FamilyDashboard() {
                 activeOpacity={0.8}
               >
                 {/* Texte blanc du bouton d'action */}
-                <Text style={styles.emptyAddBtnText}>+ Ajouter un enfant</Text>
+                <Text style={styles.emptyAddBtnText}>
+                  {tr('+ Ajouter un enfant', '+ إضافة طفل', '+ Add a child')}
+                </Text>
               </TouchableOpacity>
             </View>
           ) : (
@@ -407,23 +431,32 @@ export default function FamilyDashboard() {
 
                   {/* Identité et pastille du solde disponible actuel de l'enfant */}
                   <View style={{ flex: 1, marginHorizontal: 10 }}>
-                    <Text style={styles.childName}>{ch.name}</Text>
-                    <Text style={styles.childEmail}>{ch.email}</Text>
-                    <View style={styles.balanceTag}>
+                    <Text style={[styles.childName, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {ch.name}
+                    </Text>
+                    <Text style={[styles.childEmail, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {ch.email}
+                    </Text>
+                    <View
+                      style={[
+                        styles.balanceTag,
+                        { alignSelf: isRTL ? 'flex-end' : 'flex-start' },
+                      ]}
+                    >
                       <Text style={styles.balanceTagText}>
-                        Solde dispo : {formatTND(ch.balance || 0)}
+                        {tr('Solde dispo : ', 'الرصيد المتاح : ', 'Available: ')}{formatTND(ch.balance || 0)}
                       </Text>
                     </View>
                   </View>
 
                   {/* Bouton vert forêt « Donner » redirigeant vers l'écran Enfants pour allouer de l'argent */}
                   <TouchableOpacity
-                    style={styles.giveMoneyBtn}
+                    style={[styles.giveMoneyBtn, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
                     onPress={() => router.push('/(admin)/enfants')}
                     activeOpacity={0.8}
                   >
                     <Ionicons name="gift-outline" size={16} color={colors.white} />
-                    <Text style={styles.giveMoneyBtnText}>Donner</Text>
+                    <Text style={styles.giveMoneyBtnText}>{tr('Donner', 'تحويل', 'Give')}</Text>
                   </TouchableOpacity>
                 </View>
               ))}
@@ -440,14 +473,16 @@ export default function FamilyDashboard() {
             ]}
           >
             <SectionTitle style={{ marginBottom: 0 }}>
-              Activité Récente
+              {tr('Activité Récente', 'النشاط الأخير', 'Recent Activity')}
             </SectionTitle>
             {/* Lien vers l'historique consolidé complet (`/(admin)/historique`) */}
             <TouchableOpacity
               onPress={() => router.push('/(admin)/historique')}
               activeOpacity={0.7}
             >
-              <Text style={styles.seeAllText}>Historique complet</Text>
+              <Text style={styles.seeAllText}>
+                {tr('Historique complet', 'السجل الكامل', 'Full history')}
+              </Text>
             </TouchableOpacity>
           </View>
 
@@ -455,7 +490,11 @@ export default function FamilyDashboard() {
             // Carte compacte lorsqu'aucune allocation n'a encore été effectuée
             <View style={styles.emptyMiniCard}>
               <Text style={styles.emptyMiniText}>
-                Aucun transfert d’argent réalisé pour l’instant.
+                {tr(
+                  'Aucun transfert d’argent réalisé pour l’instant.',
+                  'لم يتم إجراء أي تحويل مالي بعد.',
+                  'No money transfers made yet.'
+                )}
               </Text>
             </View>
           ) : (
@@ -475,11 +514,15 @@ export default function FamilyDashboard() {
                   </View>
                   {/* Bénéficiaire, motif (ou « Argent de poche ») et date */}
                   <View style={{ flex: 1, marginHorizontal: 8 }}>
-                    <Text style={styles.activityTitle}>
-                      Allocation à {alloc.childName}
+                    <Text style={[styles.activityTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {tr(
+                        `Allocation à ${alloc.childName}`,
+                        `تحويل إلى ${alloc.childName}`,
+                        `Allowance to ${alloc.childName}`
+                      )}
                     </Text>
-                    <Text style={styles.activitySub}>
-                      {alloc.note || 'Argent de poche'} · {alloc.date}
+                    <Text style={[styles.activitySub, { textAlign: isRTL ? 'right' : 'left' }]}>
+                      {alloc.note || tr('Argent de poche', 'مصروف جيب', 'Allowance')} · {alloc.date}
                     </Text>
                   </View>
                   {/* Montant débité affiché avec signe moins en rouge corail/framboise */}
@@ -491,7 +534,7 @@ export default function FamilyDashboard() {
             </View>
           )}
         </View>
-      </ScrollView>
+      </View>
     </Screen>
   );
 }

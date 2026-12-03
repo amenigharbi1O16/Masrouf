@@ -99,6 +99,7 @@ export function PhotoSourceModal({
       animationType="slide"
       onRequestClose={onClose}
     >
+      <View style={{ flex: 1, direction: 'ltr' }}>
       {/* Arrière-plan assombri vert foncé semi-transparent : un appui à l'extérieur ferme la modale */}
       <Pressable style={styles.backdrop} onPress={onClose} />
 
@@ -275,6 +276,7 @@ export function PhotoSourceModal({
             onPress={onClose}
           />
         </View>
+      </View>
       </View>
     </Modal>
   );

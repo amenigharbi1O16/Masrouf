@@ -290,6 +290,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     }
     return getModuleLangue();
   });
+  const manualSwitchRef = React.useRef(false);
 
   // 1. Initialisation réactive au montage : restaure la langue enregistrée (SQLite ou SecureStore/localStorage)
   useEffect(() => {
@@ -297,7 +298,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       // Priorité 1 : préférence de l'utilisateur connecté dans SQLite
       if (me?.langue && (me.langue === 'fr' || me.langue === 'ar' || me.langue === 'en')) {
-        if (active) {
+        if (active && !manualSwitchRef.current) {
           setLangueState(me.langue);
           setModuleLangue(me.langue);
           appliquerDirectionLangue(me.langue);
@@ -306,7 +307,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
       }
       // Priorité 2 : préférence persistée en local (SecureStore / localStorage)
       const saved = await getLanguePreLogin();
-      if (active && saved) {
+      if (active && saved && !manualSwitchRef.current) {
         setLangueState(saved);
         setModuleLangue(saved);
         appliquerDirectionLangue(saved);
@@ -331,6 +332,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
   // 3. Bascule fluide, immédiate et globale de la langue
   const changerLangue = useCallback(
     async (nouvelleLangue: Langue) => {
+      manualSwitchRef.current = true;
       // Étape 1 : Mise à jour synchrone de l'état React global -> tous les écrans se re-rendent directement
       setModuleLangue(nouvelleLangue);
       setLangueState(nouvelleLangue);

@@ -29,10 +29,14 @@
  * - `./AppHeader` (`AppHeader`) : barre d'en-tête unifiée affichée tout en haut de l'écran.
  */
 
-// Import de React : rendu JSX et type `React.ReactNode` pour la prop `children`
-import React from 'react';
+// Import de React : rendu JSX et hooks d'état/référence pour le suivi du clavier Android
+import React, { useEffect, useRef, useState } from 'react';
 // Primitifs React Native :
 import {
+  // Écoute les événements natifs clavier sur Android pour éviter que des champs ou boutons soient masqués
+  Keyboard,
+  // Mesure la hauteur utile réelle afin d'éviter toute double marge quand Android redimensionne déjà la fenêtre
+  LayoutChangeEvent,
   // Déplace la vue vers le haut sur iOS quand le clavier s'ouvre pour garder les champs saisis visibles
   KeyboardAvoidingView,
   // Détecte le système d'exploitation (`Platform.OS === 'ios'`) pour appliquer le mode 'padding' au clavier
@@ -96,15 +100,65 @@ export function Screen({
   // Détection de la direction droite-à-gauche pour aligner le FAB et les paddings
   const { isRTL } = useTranslation();
 
+  // État d'ouverture clavier : masque le FAB pendant la frappe et compense sur Android si le mode edge-to-edge ne redimensionne pas la vue
+  const [keyboardHeight, setKeyboardHeight] = useState(0);
+  const [rootHeight, setRootHeight] = useState(0);
+  const baseHeightRef = useRef(0);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    const showEvt = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow';
+    const hideEvt = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide';
+
+    const showSub = Keyboard.addListener(showEvt, (e) => {
+      const h = e?.endCoordinates?.height ?? 0;
+      setKeyboardHeight(h > 0 ? h : 1);
+    });
+    const hideSub = Keyboard.addListener(hideEvt, () => {
+      setKeyboardHeight(0);
+    });
+
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
+
+  const handleRootLayout = (e: LayoutChangeEvent) => {
+    const h = e.nativeEvent.layout.height;
+    if (h <= 0) return;
+    setRootHeight(h);
+    if (keyboardHeight === 0 || h > baseHeightRef.current) {
+      baseHeightRef.current = h;
+    }
+  };
+
+  const androidAlreadyShrunk =
+    Platform.OS === 'android' &&
+    keyboardHeight > 0 &&
+    baseHeightRef.current > 0 &&
+    rootHeight > 0
+      ? Math.max(0, baseHeightRef.current - rootHeight)
+      : 0;
+
+  const androidExtraBottom =
+    Platform.OS === 'android' && keyboardHeight > 0
+      ? Math.max(0, keyboardHeight - androidAlreadyShrunk)
+      : 0;
+
   // Padding horizontal adaptatif : 14px sur petits appareils (<360px), 18px sur téléphones standards (360-480px), 24px sur grands écrans/tablettes (>480px)
   const pad = width < 360 ? 14 : width > 480 ? 24 : 18;
 
   return (
-    // Enveloppe sécurisée plein écran sur fond crème évitant encoche haute et barre de navigation basse
-    <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
-      {/* Gestionnaire d'évitement du clavier virtuel (actif avec padding sur iOS) */}
+    // Enveloppe sécurisée plein écran sur fond crème évitant encoche haute et barre de navigation basse (`direction: 'ltr'` contre double inversion Yoga)
+    <SafeAreaView style={styles.root} edges={['top', 'bottom']} onLayout={handleRootLayout}>
+      {/* Gestionnaire d'évitement du clavier virtuel (padding natif sur iOS, complément mesuré sur Android si besoin) */}
       <KeyboardAvoidingView
-        style={styles.keyboardContainer}
+        style={[
+          styles.keyboardContainer,
+          androidExtraBottom > 0 ? { paddingBottom: androidExtraBottom } : null,
+        ]}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         {/* Colonne centrée limitée à 600px de largeur pour rester lisible sur tablette */}
@@ -120,17 +174,18 @@ export function Screen({
             contentContainerStyle={{
               paddingHorizontal: pad,
               paddingTop: 14,
-              paddingBottom: fab ? 120 : 40,
+              paddingBottom: fab && keyboardHeight === 0 ? 120 : 40,
               gap: 14,
             }}
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             showsVerticalScrollIndicator={false}
           >
             {children}
           </ScrollView>
 
-          {/* Bouton d'action flottant FAB vert optionnel (ancré à droite en LTR ou à gauche en RTL arabe) */}
-          {fab ? (
+          {/* Bouton d'action flottant FAB vert optionnel (masqué temporairement quand le clavier est ouvert pour ne couvrir aucun champ/bouton) */}
+          {fab && keyboardHeight === 0 ? (
             <Pressable
               onPress={fab.onPress}
               style={({ pressed }) => [
@@ -155,9 +210,10 @@ export function Screen({
 }
 
 const styles = StyleSheet.create({
-  // Conteneur racine occupant tout l'espace écran avec fond écru
+  // Conteneur racine occupant tout l'espace écran avec fond écru et verrouillage directionnel LTR
   root: {
     flex: 1,
+    direction: 'ltr',
     // Couleur de fond crème chaleureuse signature de Masrouf (`colors.warm` = #FBFAF6)
     backgroundColor: colors.warm,
   },

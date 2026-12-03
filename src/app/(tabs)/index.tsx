@@ -173,7 +173,7 @@ export default function HomeScreen() {
   // Cumul total des achats + dépenses déjà effectués par l'enfant
   const childSpent = isChild
     ? db.purchases.filter((p) => p.userId === me.id).reduce((s, p) => s + p.price, 0) +
-      db.expenses.filter((e) => e.userId === me.id).reduce((s, e) => s + e.amount, 0)
+    db.expenses.filter((e) => e.userId === me.id).reduce((s, e) => s + e.amount, 0)
     : 0;
   // Plafond total de l'enfant résolu en cascade depuis son budget, son allocation ou son solde mensuel
   const childTotal = isChild ? (childBudget?.total || me?.allocatedTotal || me?.balance || me?.budgetMensuel || 0) : 0;
@@ -323,7 +323,7 @@ export default function HomeScreen() {
       // Salutation dynamique avec le nom de l'utilisateur
       title={`${t('bonjour')}, ${me.name.split(' ')[0]}`}
       scrollRef={scrollRef}
-      // Aucun bouton flottant redondant : actions uniques et distinctes intégrées directement dans la page
+    // Aucun bouton flottant redondant : actions uniques et distinctes intégrées directement dans la page
     >
       {/* 1. En-tête de période calendaire : affiche le mois/année en majuscules et un raccourci vers l'onglet Calendrier */}
       <View
@@ -389,20 +389,20 @@ export default function HomeScreen() {
         partitionButton={
           isChild && totalBudgetAmount > 0
             ? {
-                label: isRTL
-                  ? 'تقسيم الميزانية على الفئات'
-                  : 'Partitionner mon budget sur les catégories',
-                onPress: () => {
-                  router.push({
-                    pathname: '/allocation-budget',
-                    params: {
-                      start: childBudget?.start || budget?.start || currentMonthStart,
-                      end: childBudget?.end || budget?.end || currentMonthEnd,
-                      total: String(totalBudgetAmount),
-                    },
-                  } as never);
-                },
-              }
+              label: isRTL
+                ? 'تقسيم الميزانية على الفئات'
+                : 'Partitionner mon budget sur les catégories',
+              onPress: () => {
+                router.push({
+                  pathname: '/allocation-budget',
+                  params: {
+                    start: childBudget?.start || budget?.start || currentMonthStart,
+                    end: childBudget?.end || budget?.end || currentMonthEnd,
+                    total: String(totalBudgetAmount),
+                  },
+                } as never);
+              },
+            }
             : undefined
         }
       />
@@ -485,7 +485,7 @@ export default function HomeScreen() {
               ? (isRTL ? 'لم يتم تعيين أي ميزانية لك بعد من قِبل والدك.' : 'Aucun budget ne vous a encore été alloué par votre parent.')
               : (isRTL ? 'لم يتم تحديد أي ميزانية لهذا الشهر.' : 'Aucun budget défini pour ce mois.')}
           </Text>
-          {/* Seuls les profils autonomes (User / Parent / Admin) peuvent créer leur propre budget mensuel */}
+          {/* Seuls les profils autonomes (User / Parent) peuvent créer leur propre budget mensuel */}
           {me.role !== 'child' && (
             <Button
               label={isRTL ? 'تحديد ميزانية الشهر' : 'Définir le budget du mois'}
