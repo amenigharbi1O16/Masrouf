@@ -1,16 +1,27 @@
 // ============================================================
 // FICHIER : src/constants/theme.ts
-// RÔLE    : Charte graphique, palette de couleurs, espacements,
-//           rayons de courbure et typographies officielles de Masrouf.
+// MISSION DU FICHIER :
+//   Définir la charte graphique officielle et centralisée de Masrouf (palettes de couleurs
+//   botaniques, échelles d'espacements, rayons de courbure, styles typographiques et préréglages
+//   visuels de cartes, boutons et champs de saisie).
 //
-// CONFORMITÉ DE DESIGN :
-//   - forest (#102B27) : Vert profond, couleur institutionnelle d'arrière-plan ou de texte sombre.
-//   - green (#1C5143)  : Vert émeraude sombre, couleur d'accentuation principale et boutons primaires.
-//   - mint (#D9F0E4)   : Vert menthe douce, badges, sélections actives et pastilles.
-//   - warm (#F5F3ED)   : Fond chaud naturel, arrière-plan de toutes les vues.
-//   - gold (#E9B66B)   : Doré éclatant, avertissements budgétaires (80%-100%) et points de fidélité.
-//   - coral (#DC7770)  : Rouge corail, alertes de dépassement, suppressions et erreurs.
-//   - muted (#61746D)  : Vert grisé doux, sous-titres, libellés secondaires et contours.
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Constitue la source unique de vérité visuelle consommée par `src/theme/index.ts`,
+//   `src/hooks/use-theme.ts` et l'ensemble des composants et écrans de Masrouf afin
+//   d'assurer une identité visuelle uniforme sans valeurs codées en dur dispersées.
+//
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT SUR L'INTERFACE :
+//   Détermine l'apparence exacte de chaque écran :
+//   - forest (#112B28)          : Vert forêt profond, couleur des tiroirs latéraux, en-têtes sombres et textes foncés.
+//   - deepGreen / green (#2E7D43): Vert émeraude principal, couleur d'accentuation et boutons primaires.
+//   - mint (#D9EEDD)            : Vert menthe douce, badges, sélections actives et pastilles.
+//   - warm / cream (#FBFAF6)    : Fond chaud crème clair, arrière-plan standard des écrans (`Screen`).
+//   - gold (#E9B66B)            : Doré, avertissements budgétaires (80%-100%) et points de fidélité.
+//   - coral (#DC7770)           : Rouge corail, alertes de dépassement, suppressions et erreurs.
+//   - muted (#61746D)           : Vert grisé doux, sous-titres, libellés secondaires et textes discrets.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - Aucune librairie externe importée (module pur de constantes TypeScript `as const`).
 // ============================================================
 
 /** Palette de couleurs centrale avec charte botanique Masrouf */
@@ -178,8 +189,12 @@ export const inputStyle = {
 // ------------------------------------------------------------
 // ALIAS ET COMPATIBILITÉ AVEC LES ANCIENNES VERSIONS
 // ------------------------------------------------------------
+/** Alias rétro-compatible vers l'échelle d'espacements `space` */
 export const Spacing = space;
+
+/** Dictionnaire bi-thème (`light` / `dark`) consommé par le hook `useTheme()` */
 export const Colors = {
+  // Thème clair par défaut : texte vert forêt sur fond crème chaleureux (#FBFAF6)
   light: {
     ...colors,
     text: colors.forest,
@@ -189,6 +204,7 @@ export const Colors = {
     tabIconDefault: colors.muted,
     tabIconSelected: colors.green,
   },
+  // Thème sombre adapté : texte crème sur fond vert forêt profond (#112B28) avec accents menthe
   dark: {
     ...colors,
     text: colors.warm,
@@ -200,14 +216,20 @@ export const Colors = {
   },
 };
 
+/** Objet de thème unifié utilisé directement par les écrans et composants historiques (`Theme.colors`, `Theme.space`, etc.) */
 export const Theme = {
+  // Palette étendue incluant les alias historiques `ink` et `deepGreen`
   colors: {
     ...colors,
     ink: colors.forest,
     deepGreen: colors.green,
   },
+  // Échelle d'espacements (clé courte)
   space,
+  // Échelle d'espacements (clé longue rétro-compatible)
   spacing: space,
+  // Rayons d'arrondi standards
   radius,
+  // Styles typographiques hiérarchisés
   type,
 };

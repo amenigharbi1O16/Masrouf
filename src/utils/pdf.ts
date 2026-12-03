@@ -1,32 +1,45 @@
 // ============================================================
 // FICHIER : src/utils/pdf.ts
-// RÔLE DANS L'APPLICATION :
-//   Gestionnaire centralisé pour l'ouverture et la consultation du Manuel d'utilisation (PDF).
-//   Garantit que le clic sur le cadre "Manuel d'utilisation (PDF)" dans les pages de réglages
-//   ouvre immédiatement le document complet correspondant à la langue sélectionnée (FR, EN ou AR).
+// MISSION DU FICHIER :
+//   Gestionnaire centralisé de résolution, de navigation et d'ouverture externe
+//   du Manuel d'utilisation officiel de Masrouf au format PDF (FR, EN, AR).
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Garantit que le clic sur le cadre "Manuel d'utilisation (PDF)" dans les écrans de réglages
+//   ou le tiroir de navigation ouvre immédiatement le document complet correspondant à la langue
+//   sélectionnée, avec repli automatique vers le navigateur ou lecteur système si besoin.
 //
 // ANALOGIE DE LA VIE RÉELLE :
 //   C'est la notice officielle de bord du véhicule : lorsque l'usager demande
 //   à consulter le manuel, le livret technique s'ouvre directement sous ses yeux
 //   dans sa propre langue (Français, Anglais ou Arabe).
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
-//   - Affiche le manuel d'utilisation complet avec pagination (1/4 à 4/4) et mise en page PDF soignée.
-//   - Permet d'ouvrir également le fichier binaire `.pdf` natif dans un navigateur ou lecteur externe.
-//   - Fonctionne sur 100% des smartphones sans dépendre obligatoirement d'une application tierce installée.
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT SUR L'INTERFACE :
+//   - Navigue vers l'écran dédié `/manuel-utilisation` affichant le manuel paginé (1/4 à 4/4).
+//   - Sur Web : ouvre en parallèle le document `.pdf` dans un nouvel onglet du navigateur.
+//   - Si le lecteur intégré n'est pas joignable, ouvre le `.pdf` dans `expo-web-browser` / lecteur externe
+//     ou affiche une boîte de dialogue `Alert.alert` informative multilingue.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `react-native` (`Alert`, `Platform`) : alerte informative traduite et détection Web/Mobile.
+//   - `expo-linking` : ouverture du fichier PDF local dans une application externe du téléphone.
+//   - `expo-web-browser` : navigateur in-app pour prévisualiser les PDF servis en HTTP/HTTPS.
+//   - `expo-asset` : chargement asynchrone et extraction des assets PDF compilés par Metro.
+//   - `expo-router` (`router`) : redirection vers l'écran intégré `/manuel-utilisation`.
+//   - `./languageStorage` (`Langue`, `getModuleLangue`) : lecture de la langue active sans dépendance circulaire.
 // ============================================================
 
-// Importation des utilitaires d'alerte, de plateforme et d'URL
+// `Alert` : affiche une boîte de dialogue informative FR/EN/AR si aucun lecteur PDF externe n'est disponible ; `Platform` : détecte l'environnement `'web'` pour ouvrir l'onglet PDF via `window.open`
 import { Alert, Platform } from 'react-native';
-// Gestionnaire de liens externes natifs
+// `expo-linking` : vérifie si le système peut ouvrir l'URI locale du PDF et lance le lecteur de documents externe installé sur le smartphone
 import * as Linking from 'expo-linking';
-// Navigateur Web intégré d'Expo pour l'affichage de documents distants
+// `expo-web-browser` : ouvre une fenêtre navigateur intégrée in-app lorsque le PDF est accessible via une URL HTTP/HTTPS
 import * as WebBrowser from 'expo-web-browser';
-// Déclaration des assets d'Expo
+// `Asset` (`expo-asset`) : charge et extrait les fichiers `.pdf` embarqués dans le bundle Metro pour obtenir leur URI exploitable
 import { Asset } from 'expo-asset';
-// Moteur de routage impératif pour naviguer vers l'écran dédié
+// `router` (`expo-router`) : déclenche la navigation impérative vers la route `/manuel-utilisation` avec le paramètre `lang`
 import { router } from 'expo-router';
-// Types de langues supportées et fonction de lecture de la langue active
+// `Langue` & `getModuleLangue` : type linguistique et lecture synchrone de la langue active choisie par l'utilisateur
 import { Langue, getModuleLangue } from './languageStorage';
 
 /**
@@ -60,6 +73,7 @@ export async function resoudreUriAssetPdf(langue: Langue = 'fr'): Promise<{ uri:
     const assets = await Asset.loadAsync(assetModule);
     // Première ressource résolue
     const asset = assets[0];
+    // Retourne les deux formes d'URI (serveur/web et cache local natif)
     return {
       uri: asset?.uri || '',
       localUri: asset?.localUri || null,
@@ -78,12 +92,17 @@ export async function resoudreUriAssetPdf(langue: Langue = 'fr'): Promise<{ uri:
  * RÔLE DANS L'APPLICATION :
  *   Fournit une option de téléchargement ou d'impression du fichier PDF original.
  *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Ouvre un nouvel onglet navigateur sur Web, le navigateur intégré Expo sur URL HTTP,
+ *   le lecteur PDF tiers du téléphone sur URI locale, ou une alerte explicative traduite en repli.
+ *
  * @param langue Code de la langue ('fr', 'en', 'ar')
  */
 export async function ouvrirFichierPdfNatif(langue: Langue = 'fr'): Promise<void> {
   try {
     // Résolution de l'asset
     const { uri, localUri } = await resoudreUriAssetPdf(langue);
+    // Privilégie l'URI locale déjà extraite sur le téléphone avant l'URI générale
     const targetUri = localUri || uri;
 
     // Sur environnement Web : ouverture dans un nouvel onglet
@@ -102,6 +121,7 @@ export async function ouvrirFichierPdfNatif(langue: Langue = 'fr'): Promise<void
 
     // Si une URI locale est disponible
     if (targetUri) {
+      // Vérifie auprès de l'OS qu'une application lecteur PDF peut ouvrir ce chemin
       const peutOuvrir = await Linking.canOpenURL(targetUri).catch(() => false);
       if (peutOuvrir) {
         await Linking.openURL(targetUri);
@@ -120,6 +140,7 @@ export async function ouvrirFichierPdfNatif(langue: Langue = 'fr'): Promise<void
       [{ text: 'OK' }]
     );
   } catch (error) {
+    // Trace discrète si l'ouverture native échoue
     console.warn('[pdf] Erreur lors de l\'ouverture du fichier natif :', error);
   }
 }

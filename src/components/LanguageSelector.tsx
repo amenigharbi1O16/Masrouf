@@ -3,19 +3,54 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-046
  * COMPOSANT : LanguageSelector (Sélecteur Trilingue Français / Arabe RTL / Anglais)
  *
+ * MISSION DU FICHIER :
+ * Fournir un sélecteur de langue réutilisable permettant à l'utilisateur de basculer
+ * instantanément la langue active de l'application Masrouf entre le Français (`fr`),
+ * l'Arabe (`ar`) et l'Anglais (`en`), avec activation automatique du sens d'écriture RTL pour l'arabe.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Utilisé sur l'écran de bienvenue botanique (`discreet`), les écrans d'authentification
+ * et de paramètres (`pills` clair), ainsi que dans le tiroir latéral de navigation Parent
+ * et Utilisateur (`drawer` ou `pills` en mode `dark`).
+ *
  * RÔLE DU COMPOSANT :
  * Permet à l'utilisateur de basculer la langue active de l'application entre le Français, l'Arabe et l'Anglais.
- * Supporte deux variantes visuelles :
- * 1. 'pills' : pastilles interactives sur fond chaud (pour écrans d'authentification et de réglages).
- * 2. 'drawer' : sélecteur compact intégré dans le pied du menu tiroir latéral.
+ * Supporte trois variantes visuelles :
+ * 1. 'pills' (par défaut, avec option `dark`) : pastilles interactives sur fond clair chaud ou sur fond sombre vert forêt.
+ * 2. 'drawer' : sélecteur compact « عربي / FR / ANG » intégré dans le pied du menu tiroir latéral.
+ * 3. 'discreet' : sélecteur minimaliste « EN / FR / عربي » en pilule translucide pour l'écran de bienvenue botanique.
  *
- * IMPACT DANS L'INTERFACE UTILISATEUR :
- * Au clic sur une langue, l'ensemble des textes est instantanément traduit et l'interface s'inverse en miroir (RTL) si l'arabe est sélectionné.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT DANS L'INTERFACE UTILISATEUR :
+ * - En mode `'pills'` par défaut (`dark = false`) : 3 pastilles côte à côte (« Français », « العربية », « English ») ; la langue active a un fond vert forêt et texte blanc, les autres un fond blanc et texte vert forêt.
+ * - En mode `'pills'` sombre (`dark = true`) : la pastille active devient blanche avec texte vert forêt, les inactives sont translucides avec bordure et texte blancs.
+ * - En mode `'drawer'` : texte compact « عربي / FR / ANG » en menthe douce avec surbrillance blanche sur la langue active.
+ * - En mode `'discreet'` : capsule blanche translucide contenant « EN », « FR », « عربي », dont l'option active reçoit une pastille vert menthe.
+ * - Au clic sur une langue, l'ensemble des textes est instantanément traduit et l'interface s'inverse en miroir (RTL) si l'arabe est sélectionné.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`React`, `React.Fragment`) : rendu JSX et groupement sans nœud visuel des options + séparateurs `/`.
+ * - `react-native` (`Pressable`, `StyleSheet`, `Text`, `useWindowDimensions`, `View`) : boutons tactiles, styles, libellés de langue et détection petit écran (`< 360px`).
+ * - `@/constants/theme` (`colors`, `radius`) : palette vert forêt / menthe / blanc / bordure et arrondi complet `pill`.
+ * - `@/utils/i18n` (`LANGUES_DISPONIBLES`, `Langue`, `useTranslation`) : liste des langues supportées, typage, fonction `changerLangue` et drapeau `isRTL`.
  */
 
+// Import de React pour le rendu JSX et `React.Fragment` (groupement de l'option + slash `/` dans la variante 'drawer')
 import React from 'react';
+// Primitifs React Native utilisés à l'écran :
+// - `Pressable` : rend chaque bouton/pastille de langue cliquable avec retour visuel d'opacité au toucher
+// - `StyleSheet` : compile les feuilles de style des variantes 'pills' (clair & dark), 'drawer' et 'discreet'
+// - `Text` : affiche les libellés des langues (« Français », « العربية », « English », « FR », « ANG », « عربي », « EN ») et le séparateur `/`
+// - `useWindowDimensions` : lit la largeur de l'écran pour réduire la police des pastilles (12px au lieu de 14px) sur petits téléphones (< 360px)
+// - `View` : conteneur horizontal (`row` en LTR, `row-reverse` en RTL) alignant les boutons côte à côte
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+// Jetons de design Masrouf :
+// - `colors` : teintes affichées (`forest` vert forêt, `white` blanc, `border` gris bordure, `mint` vert menthe, `greyGreen` vert-gris discret)
+// - `radius` : fournit `radius.pill` pour les bords entièrement arrondis en pilule
 import { colors, radius } from '@/constants/theme';
+// Outils d'internationalisation (FR / AR / EN) :
+// - `LANGUES_DISPONIBLES` : liste ordonnée des langues avec leur code et `nomNatif` affiché dans les pastilles par défaut
+// - `Langue` : type TypeScript ('fr' | 'ar' | 'en') utilisé pour typer les options des variantes 'drawer' et 'discreet'
+// - `useTranslation` : hook fournissant `langue` (langue active), `changerLangue` (bascule immédiate) et `isRTL` (inversion droite-à-gauche)
 import { LANGUES_DISPONIBLES, Langue, useTranslation } from '@/utils/i18n';
 
 /** Interface pour les options de personnalisation d'affichage du sélecteur de langue */
@@ -34,7 +69,7 @@ interface LanguageSelectorProps {
    */
   isUserDrawer?: boolean;
   /**
-   * Mode sombre pour affichage sur arrière-plan foncé (ex: tiroir administrateur vert forêt).
+   * Mode sombre pour affichage sur arrière-plan foncé (ex: tiroir latéral vert forêt).
    * La langue choisie se colore en blanc (texte vert forêt) et les langues non sélectionnées restent en blanc (texte et bordure blanche, sans fond blanc).
    */
   dark?: boolean;
@@ -44,8 +79,10 @@ interface LanguageSelectorProps {
  * 🎯 COMPOSANT : LanguageSelector (`src/components/LanguageSelector.tsx`)
  * 📌 Mission : Permettre à l'utilisateur de basculer la langue de l'application entre Français, Arabe et Anglais.
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - En mode 'pills' : 3 pastilles cliquables côte à côte (« Français », « العربية », « English ») dont la langue active est colorée en vert foncé avec texte blanc.
+ *    - En mode 'pills' (variante par défaut, `dark = false`) : 3 pastilles cliquables côte à côte (« Français », « العربية », « English ») dont la langue active est colorée en vert forêt avec texte blanc.
+ *    - En mode 'pills' sombre (`dark = true`) : sur fond foncé, la pastille active devient blanche avec texte vert forêt et les inactives sont translucides avec texte/bordure blancs.
  *    - En mode 'drawer' : une ligne discrète « عربي / FR / ANG » en bas du menu latéral.
+ *    - En mode 'discreet' : une capsule blanche semi-transparente avec « EN », « FR », « عربي » et une pilule vert menthe sur la langue choisie.
  *    - Lorsqu'on clique sur une langue, l'ensemble de l'interface change de langue instantanément et bascule en mode RTL si l'arabe est sélectionné.
  */
 export function LanguageSelector({
@@ -62,8 +99,12 @@ export function LanguageSelector({
   // Indicateur de téléphone compact pour adapter la taille de police
   const isSmall = width < 360;
 
-  // Affichage spécifique au tiroir latéral (fond vert foncé)
+  // ============================================================================
+  // VARIANTE 1 : 'drawer' (sélection compacte en pied du menu tiroir latéral)
+  // Affiché à l'écran : une ligne épurée « عربي / FR / ANG » sur fond vert foncé.
+  // ============================================================================
   if (variant === 'drawer') {
+    // Options courtes affichées dans le tiroir latéral
     const drawerOptions: { code: Langue; label: string }[] = [
       { code: 'ar', label: 'عربي' },
       { code: 'fr', label: 'FR' },
@@ -71,12 +112,14 @@ export function LanguageSelector({
     ];
 
     return (
+      // Conteneur horizontal alignant les codes de langue (inversé de droite à gauche si RTL actif)
       <View style={[styles.drawerContainer, { flexDirection: isRTL ? 'row-reverse' : 'row' }, style]}>
         {drawerOptions.map((opt, i) => {
+          // Détermine si ce bouton correspond à la langue actuellement active
           const active = langue === opt.code;
           return (
             <React.Fragment key={opt.code}>
-              {/* Séparateur slash entre les options (taille rehaussée pour le tiroir utilisateur) */}
+              {/* Séparateur slash `/` affiché uniquement entre deux langues (taille rehaussée pour le tiroir utilisateur) */}
               {i > 0 && (
                 <Text style={[styles.drawerSlash, isUserDrawer && { fontSize: 14 }]}>
                   {' '}
@@ -85,7 +128,7 @@ export function LanguageSelector({
                 </Text>
               )}
 
-              {/* Bouton cliquable pour une langue */}
+              {/* Bouton tactile pour sélectionner cette langue ; fond menthe translucide si active */}
               <Pressable
                 onPress={() => changerLangue(opt.code)}
                 hitSlop={8}
@@ -98,7 +141,7 @@ export function LanguageSelector({
                 accessibilityLabel={opt.label}
                 accessibilityState={{ selected: active }}
               >
-                {/* Libellé de langue (taille de police 14.5px pour le tiroir utilisateur vs 13px admin) */}
+                {/* Libellé de langue en menthe atténuée, ou blanc gras si actif (14.5px dans le tiroir utilisateur) */}
                 <Text
                   style={[
                     styles.drawerText,
@@ -116,8 +159,13 @@ export function LanguageSelector({
     );
   }
 
-  // Affichage discret et épuré pour l'écran de bienvenue botanique
+  // ============================================================================
+  // VARIANTE 2 : 'discreet' (capsule discrète pour l'écran de bienvenue botanique)
+  // Affiché à l'écran : petite pilule blanche translucide contenant « EN », « FR », « عربي » ;
+  // la langue active reçoit un fond vert menthe et un texte vert forêt très gras.
+  // ============================================================================
   if (variant === 'discreet') {
+    // Trois libellés courts affichés dans la capsule de bienvenue
     const discreetOptions: { code: Langue; label: string }[] = [
       { code: 'en', label: 'EN' },
       { code: 'fr', label: 'FR' },
@@ -125,10 +173,13 @@ export function LanguageSelector({
     ];
 
     return (
+      // Capsule blanche translucide encadrée alignant les 3 boutons (inversée en RTL)
       <View style={[styles.discreetContainer, { flexDirection: isRTL ? 'row-reverse' : 'row' }, style]}>
         {discreetOptions.map((opt) => {
+          // Vrai si la langue courante correspond à cette option
           const active = langue === opt.code;
           return (
+            // Zone cliquable individuelle : pastille vert menthe si sélectionnée, transparente sinon
             <Pressable
               key={opt.code}
               onPress={() => changerLangue(opt.code)}
@@ -142,6 +193,7 @@ export function LanguageSelector({
               accessibilityLabel={opt.label}
               accessibilityState={{ selected: active }}
             >
+              {/* Libellé compact : vert forêt gras (800) si actif, gris-vert discret sinon */}
               <Text
                 style={[
                   styles.discreetText,
@@ -157,12 +209,20 @@ export function LanguageSelector({
     );
   }
 
-  // Affichage standard sous forme de pastilles (Login, Inscription, Réglages)
+  // ============================================================================
+  // VARIANTE 3 (PAR DÉFAUT) : 'pills' — Pastilles larges (Login, Inscription, Réglages, Tiroirs)
+  // Supporte deux apparences selon la prop `dark` :
+  // - `dark = false` (mode clair par défaut) : active = fond vert forêt + texte blanc ; inactive = fond blanc + bordure grise + texte vert forêt.
+  // - `dark = true` (mode sombre sur fond foncé) : active = fond blanc + texte vert forêt ; inactive = fond translucide + bordure et texte blancs.
+  // ============================================================================
   return (
+    // Conteneur en ligne répartissant équitablement les 3 pastilles sur la largeur (inversé en RTL)
     <View style={[styles.container, { flexDirection: isRTL ? 'row-reverse' : 'row' }, style]}>
       {LANGUES_DISPONIBLES.map((cfg) => {
+        // Vrai si cette pastille correspond à la langue actuellement active
         const active = langue === cfg.code;
         return (
+          // Pastille cliquable pleine largeur (`flex: 1`) changeant de couleur selon `dark` et `active`
           <Pressable
             key={cfg.code}
             onPress={() => changerLangue(cfg.code)}
@@ -177,7 +237,7 @@ export function LanguageSelector({
             accessibilityLabel={cfg.nomNatif}
             accessibilityState={{ selected: active }}
           >
-            {/* Libellé natif de la langue (ex: Français, العربية, English) */}
+            {/* Libellé natif de la langue (ex: Français, العربية, English), réduit à 12px si écran étroit (< 360px) */}
             <Text
               style={[
                 styles.label,
@@ -245,7 +305,7 @@ const styles = StyleSheet.create({
     // Bordure grise discrète
     borderColor: colors.border,
   },
-  // Style de la pastille active en mode sombre (ex: tiroir Admin) : pastille blanche éclatante
+  // Style de la pastille active en mode sombre (tiroir latéral Parent / Utilisateur) : pastille blanche éclatante
   pillActiveDark: {
     backgroundColor: colors.white,
     borderColor: colors.white,
@@ -255,6 +315,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderColor: 'rgba(255, 255, 255, 0.35)',
   },
+  // Typographie de base commune aux libellés des pastilles ('pills')
   label: {
     fontSize: 14,
     fontWeight: '600',
@@ -324,7 +385,8 @@ const styles = StyleSheet.create({
     opacity: 1,
   },
 
-  // Styles de la variante discrète pour l'écran de bienvenue botanique
+  // Styles de la variante discrète ('discreet') pour l'écran de bienvenue botanique
+  // Capsule blanche semi-transparente avec bordure fine entourant les 3 options
   discreetContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -337,22 +399,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(226, 231, 223, 0.7)',
   },
+  // Bouton individuel d'une langue dans la capsule discrète
   discreetButton: {
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: radius.pill,
   },
+  // Surbrillance vert menthe appliquée sur le bouton de la langue active
   discreetButtonActive: {
     backgroundColor: colors.mint,
   },
+  // Typographie de base du texte dans la variante discrète
   discreetText: {
     fontSize: 12,
     fontWeight: '600',
   },
+  // Texte vert forêt très gras pour la langue active sur fond menthe
   discreetTextActive: {
     color: colors.forest,
     fontWeight: '800',
   },
+  // Texte gris-vert discret pour les langues non sélectionnées
   discreetTextInactive: {
     color: colors.greyGreen,
   },

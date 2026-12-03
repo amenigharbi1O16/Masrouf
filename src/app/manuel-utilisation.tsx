@@ -1,9 +1,19 @@
 // ============================================================
 // FICHIER : src/app/manuel-utilisation.tsx
-// RÔLE DANS L'APPLICATION :
+// IDENTIFIANT INVENTAIRE : ECRAN-MANUEL-PDF
+// MISSION DU FICHIER :
+//   Afficher le manuel d'utilisation officiel de Masrouf en 4 pages paginées
+//   (style feuille PDF A4), avec changement de langue instantané (FR/EN/AR)
+//   et export/ouverture du vrai fichier `.pdf` natif sur smartphone ou web.
+//
+// RÔLE / DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
 //   Écran officiel de consultation du Manuel d'utilisation (PDF) de Masrouf.
 //   S'ouvre lorsque l'utilisateur clique sur le cadre "Manuel d'utilisation (PDF)"
-//   depuis la page des réglages utilisateur ou administrateur.
+//   depuis la page des réglages (Utilisateur standard, Parent ou Enfant).
+//   NOTE AUDIT DOCUMENTATION : Les textes statiques MANUEL_FR / MANUEL_EN / MANUEL_AR ci-dessous
+//   contiennent une ancienne formulation mentionnant 2 profils (Utilisateur et Administrateur) ;
+//   ils sont conservés intacts pour ne pas modifier le contenu affiché, tandis que l'app réelle
+//   gère 3 profils : Utilisateur standard, Parent et Enfant (sans profil Administrateur).
 //   Adapte immédiatement le contenu et la mise en page à la langue choisie (FR, EN ou AR).
 //
 // ANALOGIE DE LA VIE RÉELLE :
@@ -12,34 +22,41 @@
 //   ses titres en vert forêt, ses sections explicatives et la possibilité d'imprimer
 //   ou d'exporter le fichier binaire `.pdf` natif.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
-//   - Affiche les 4 pages du manuel officiel dans la langue choisie (Français, Anglais ou Arabe RTL).
-//   - Permet de feuilleter page par page avec les boutons [Précédent] et [Suivant].
-//   - Permet de changer la langue du manuel à la volée grâce aux pastilles en haut d'écran.
-//   - Fournit un bouton direct "Ouvrir le fichier .PDF externe" pour le télécharger ou l'ouvrir dans Acrobat / Drive.
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT DANS L'INTERFACE UTILISATEUR :
+//   - Une barre supérieure de 3 pastilles de langue ('Français', 'English', 'العربية') synchronisées avec toute l'app.
+//   - Un bouton vert forêt 'Ouvrir le fichier .PDF externe' avec icône de document.
+//   - Une carte blanche simulant une page PDF A4 : badge rouge 'PDF 1.4', numéro 'X / 4', titres verts, sections et puces circulaires vertes.
+//   - Une barre de pagination inférieure [Précédent] [X / 4] [Suivant] inversée en mode arabe RTL.
+//
+// LIBRAIRIES ET COMPOSANTS UTILISÉS :
+//   - `react` (`useEffect`, `useState`) : gestion de la langue affichée et de l'index de page (0 à 3).
+//   - `react-native` (`Pressable`, `StyleSheet`, `Text`, `View`) : pastilles de langue, bouton externe et mise en page de la feuille A4.
+//   - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture du paramètre `?lang=` et retour arrière vers les réglages.
+//   - `@expo/vector-icons` (`Ionicons`) : icône `document-text-outline` sur le bouton d'ouverture PDF externe.
+//   - `@/components/Screen`, `@/components/ui` (`Button`), `@/constants/theme` (`colors`), `@/utils/i18n`, `@/utils/pdf`.
 // ============================================================
 
 // ============================================================================
 // IMPORTS TECHNIQUES ET DÉPENDANCES DU MODULE
 // ============================================================================
 
-// React core et hooks pour la gestion d'état local (langue active, numéro de page) et cycle de vie
+// React core : `useState` gère la langue active et le numéro de page affiché (0 à 3) ; `useEffect` synchronise le lecteur quand la langue globale ou le paramètre URL change
 import React, { useEffect, useState } from 'react';
-// Composants de présentation React Native pour la structure graphique et les interactions tactiles
+// Primitives React Native : `Pressable` rend les 3 pastilles de langue et le bouton d'export PDF ; `View`/`Text`/`StyleSheet` dessinent la feuille A4, le badge 'PDF 1.4', les puces vertes et le badge de pagination
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-// Hooks de routage Expo Router pour lire les paramètres de navigation et gérer le retour arrière
+// Hooks Expo Router : `useLocalSearchParams` lit le paramètre optionnel `lang` dans l'URL et `useRouter` gère le retour sécurisé vers les réglages ou l'accueil
 import { useLocalSearchParams, useRouter } from 'expo-router';
-// Jeu d'icônes vectorielles IonIcons pour la signalétique visuelle (document, chevrons, boutons)
+// Jeu d'icônes `Ionicons` : affiche l'icône blanche `document-text-outline` (20px) à côté du texte sur le bouton vert 'Ouvrir le fichier .PDF externe'
 import { Ionicons } from '@expo/vector-icons';
-// Conteneur d'écran officiel Masrouf avec support automatique du safe-area et de l'en-tête
+// Conteneur d'écran `Screen` : affiche l'en-tête avec titre traduit, flèche retour vers les réglages, marges SafeArea et fond crème #FBFAF6 défilable
 import { Screen } from '@/components/Screen';
-// Composant bouton réutilisable avec variantes graphiques (primaire, secondaire)
+// Composant `Button` : affiche les boutons de pagination 'Précédent' (variante secondaire menthe) et 'Suivant' (variante primaire verte) en bas de la feuille PDF
 import { Button } from '@/components/ui';
-// Constantes de thème : palette de couleurs harmonisée (vert forêt, blanc, bordures douces)
+// Palette officielle `colors` : fournit `colors.forest` (titres, bouton PDF, pastille active), `colors.warm` (fond pastilles), `colors.white` (feuille A4), `colors.green` (puces), `colors.muted` et `colors.border`
 import { colors } from '@/constants/theme';
-// Types et hook d'internationalisation pour la synchronisation globale et le support RTL
+// Type `Langue` et hook `useTranslation` : lit la langue globale, fournit `t` pour le titre d'écran et `changerLangue` pour propager le choix FR/EN/AR à toute l'application
 import { Langue, useTranslation } from '@/utils/i18n';
-// Utilitaire d'ouverture ou partage direct du document PDF physique dans une application tierce
+// Utilitaire `ouvrirFichierPdfNatif` : génère/ouvre le vrai document PDF dans la visionneuse externe du smartphone (ou impression/aperçu) dans la langue active
 import { ouvrirFichierPdfNatif } from '@/utils/pdf';
 
 // ============================================================================
@@ -395,7 +412,13 @@ const MANUEL_AR: PageItem[] = [
 
 /**
  * MISSION DU COMPOSANT : ManuelUtilisationScreen
- *   Affichage haute-fidélité du Manuel d'utilisation au format PDF complet.
+ *   Affichage haute-fidélité du Manuel d'utilisation au format PDF complet sur 4 pages.
+ * RÔLE DANS L'APPLICATION :
+ *   Permet de lire, feuilleter et exporter le guide officiel dans la langue souhaitée (FR/EN/AR)
+ *   sans quitter Masrouf, tout en synchronisant la langue choisie avec le reste de l'application.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Les 3 pastilles de langue, le bouton vert d'ouverture PDF externe, la feuille blanche A4 paginée
+ *   et la barre inférieure [Précédent] [X / 4] [Suivant].
  */
 export default function ManuelUtilisationScreen() {
   // Extraction du routeur pour le retour arrière
@@ -466,12 +489,13 @@ export default function ManuelUtilisationScreen() {
       back
       onBack={handleBack}
     >
-      {/* 1. Barre de sélection rapide de la langue du manuel avec synchronisation globale */}
+      {/* 1. Barre de sélection rapide de la langue du manuel : 3 pastilles pilules (Français, English, العربية), rangée inversée en arabe RTL */}
       <View style={[styles.langBar, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
         {(['fr', 'en', 'ar'] as Langue[]).map((lCode) => {
           const isSelected = activeLang === lCode;
           const label = lCode === 'fr' ? 'Français' : lCode === 'en' ? 'English' : 'العربية';
           return (
+            // Pastille tactile : fond vert forêt + texte blanc si sélectionnée, fond crème + bordure sinon
             <Pressable
               key={lCode}
               onPress={() => handleSelectLang(lCode)}
@@ -486,13 +510,15 @@ export default function ManuelUtilisationScreen() {
         })}
       </View>
 
-      {/* 2. Bouton d'action pour ouvrir le fichier .PDF brut externe */}
+      {/* 2. Bouton d'action vert forêt pour ouvrir ou télécharger le fichier .PDF brut dans une visionneuse externe */}
       <Pressable
         onPress={handleOuvrirNatif}
         style={[styles.externalButton, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
         accessibilityRole="button"
       >
+        {/* Icône blanche de document texte (20px) */}
         <Ionicons name="document-text-outline" size={20} color={colors.white} />
+        {/* Libellé adapté à la langue active du manuel */}
         <Text style={styles.externalButtonText}>
           {activeLang === 'ar'
             ? 'فتح ملف PDF في تطبيق خارجي'
@@ -502,9 +528,9 @@ export default function ManuelUtilisationScreen() {
         </Text>
       </Pressable>
 
-      {/* 3. Feuille de document stylisée comme une page PDF A4 */}
+      {/* 3. Feuille de document blanche stylisée comme une page PDF A4 avec bordure fine et ombre portée */}
       <View style={styles.sheetContainer}>
-        {/* En-tête de feuille PDF */}
+        {/* En-tête de feuille PDF : badge rouge 'PDF 1.4' d'un côté et pagination 'X / 4' de l'autre (inversé en RTL) */}
         <View style={[styles.sheetHeader, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           <View style={styles.pdfBadge}>
             <Text style={styles.pdfBadgeText}>PDF 1.4</Text>
@@ -512,7 +538,7 @@ export default function ManuelUtilisationScreen() {
           <Text style={styles.sheetPageNumber}>{currentPage.pageNum}</Text>
         </View>
 
-        {/* Titre et sous-titre de la page */}
+        {/* Titre principal (18px vert forêt) et sous-titre descriptif (13px gris) alignés à droite en arabe RTL */}
         <Text style={[styles.sheetTitle, { textAlign: isRTL ? 'right' : 'left' }]}>
           {currentPage.title}
         </Text>
@@ -520,9 +546,10 @@ export default function ManuelUtilisationScreen() {
           {currentPage.subtitle}
         </Text>
 
+        {/* Trait séparateur horizontal fin entre l'en-tête et le corps de la page */}
         <View style={styles.divider} />
 
-        {/* Sections de la page */}
+        {/* Boucle sur les sections de la page courante (titre numéroté vert forêt + liste de lignes à puces circulaires vertes) */}
         {currentPage.sections.map((sec, sIdx) => (
           <View key={sIdx} style={styles.sectionBlock}>
             <Text style={[styles.sectionHeading, { textAlign: isRTL ? 'right' : 'left' }]}>
@@ -533,6 +560,7 @@ export default function ManuelUtilisationScreen() {
                 key={lIdx}
                 style={[styles.bulletRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}
               >
+                {/* Point vert émeraude 5x5 servant de puce devant chaque ligne explicative */}
                 <View style={styles.bulletDot} />
                 <Text
                   style={[
@@ -547,17 +575,19 @@ export default function ManuelUtilisationScreen() {
           </View>
         ))}
 
+        {/* Trait séparateur horizontal au-dessus du pied de page */}
         <View style={styles.divider} />
 
-        {/* Pied de page du document */}
+        {/* Pied de page du document officiel rappelant le titre Masrouf et le numéro de page */}
         <View style={[styles.sheetFooter, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
           <Text style={styles.footerText}>Masrouf — Document Officiel</Text>
           <Text style={styles.footerText}>{currentPage.pageNum}</Text>
         </View>
       </View>
 
-      {/* 4. Barre de pagination inférieure [ < Précédent ] [ Page X / 4 ] [ Suivant > ] */}
+      {/* 4. Barre de pagination PDF inférieure : [Précédent] (désactivé page 1) · [X / 4] · [Suivant] (désactivé page 4), inversée en RTL */}
       <View style={[styles.paginationRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
+        {/* Bouton secondaire menthe 'Précédent' : recule d'une page sans descendre sous l'index 0 */}
         <View style={{ flex: 1 }}>
           <Button
             label={activeLang === 'ar' ? 'السابق' : activeLang === 'en' ? 'Previous' : 'Précédent'}
@@ -566,9 +596,11 @@ export default function ManuelUtilisationScreen() {
             onPress={() => setPageIndex((p) => Math.max(0, p - 1))}
           />
         </View>
+        {/* Badge central crème affichant la page active (ex: '1 / 4') */}
         <View style={styles.pageBadge}>
           <Text style={styles.pageBadgeText}>{currentPage.pageNum}</Text>
         </View>
+        {/* Bouton primaire vert 'Suivant' : avance d'une page sans dépasser la dernière page */}
         <View style={{ flex: 1 }}>
           <Button
             label={activeLang === 'ar' ? 'التالي' : activeLang === 'en' ? 'Next' : 'Suivant'}
@@ -579,6 +611,7 @@ export default function ManuelUtilisationScreen() {
         </View>
       </View>
 
+      {/* Marge inférieure de respiration sous la barre de pagination */}
       <View style={{ height: 20 }} />
     </Screen>
   );

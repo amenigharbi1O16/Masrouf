@@ -3,40 +3,56 @@
  * IDENTIFIANT INVENTAIRE : ECRAN-NOTIFICATIONS-CENTRE
  * MODULE : Centre de Notifications Budgétaires et Historique des Alertes Smartphone
  *
- * RÔLE DU MODULE :
+ * MISSION DU FICHIER :
+ * Centraliser l'historique complet des alertes budgétaires et notifications d'activité,
+ * permettre leur lecture chronologique et gérer leur statut lu / non lu dans le store local.
+ *
+ * RÔLE DU MODULE / DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
  * Fournit une interface complète et soignée pour visualiser et gérer l'ensemble des notifications :
- * 1. Présentation des alertes de seuils (80%, 100% de dépassement, fin de période imminente ≤ 3j, ajustements).
- * 2. Distinction visuelle immédiate entre notifications non lues (pastille colorée "Nouveau") et lues.
+ * 1. Présentation des alertes de seuils (50%, 80%, 100% de dépassement, fin de période imminente ≤ 3j, ajustements, nouveaux achats/dépenses).
+ * 2. Distinction visuelle immédiate entre notifications non lues (pastille rouge corail "Nouveau", carte ombrée bordée menthe) et lues.
  * 3. Affichage explicite pour chaque notification :
- *    - La période budgétaire concernée (dates exactes de début et fin).
- *    - Les montants financiers précis (dépensé, budget global, dépassement éventuel).
- *    - La raison exacte de l'envoi de la notification.
- *    - L'action corrective ou préventive recommandée.
- * 4. Bouton d'action pour marquer toutes les alertes comme lues d'un seul clic.
- * 5. Bannière informative expliquant l'architecture des notifications locales natives sur smartphone.
+ *    - La période budgétaire concernée (dates exactes de début et fin via `periodLabel`).
+ *    - Le résumé financier complet dans le corps de l'alerte.
+ *    - L'action corrective ou préventive recommandée dans un encadré dédié.
+ * 4. Bouton d'action pour marquer toutes les alertes comme lues d'un seul clic, ou tap direct sur une carte non lue.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Un en-tête avec titre 'Notifications' et flèche de retour arrière sécurisée.
+ * - Une barre supérieure indiquant le nombre d'alertes non lues (ou 'Toutes les alertes sont lues') et le lien 'Tout marquer comme lu'.
+ * - Soit un `EmptyState` avec cloche `notifications-outline` si la boîte est vide, soit une liste chronologique de cartes d'alertes.
+ * - Chaque carte affiche une pastille ronde colorée avec icône Ionicons, le titre, la période, un badge rouge 'Nouveau' si non lue, le message, l'encadré d'action conseillée et la date/heure.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes thématiques dans les pastilles rondes de chaque carte d'alerte.
+ * - `expo-router` (`useRouter`) : gestion du retour arrière vers l'écran précédent ou l'accueil.
+ * - `react` (`useMemo`) : tri chronologique mémoïsé des notifications du store.
+ * - `react-native` (`Pressable`, `StyleSheet`, `Text`, `View`) : cartes interactives, pastilles, encadrés d'action et mise en page RTL.
+ * - `@/components/Screen`, `@/components/ui` (`Button`, `EmptyState`), `@/constants/theme` (`colors`).
+ * - `@/state/store` (`useStore`), `@/state/types` (`InAppNotification`), `@/utils/format` (`money`), `@/utils/i18n` (`useTranslation`).
  */
 
-// Importation de la bibliothèque d'icônes vectorielles standard
+// Icônes vectorielles `Ionicons` : affiche l'icône thématique colorée dans le rond de 34x34 de chaque carte d'alerte (cloche, attention, alerte rouge, panier, reçu, graphique, horloge, feuille)
 import { Ionicons } from '@expo/vector-icons';
-// Outil de routage Expo Router
+// Hook `useRouter` d'Expo Router : gère le retour sécurisé vers l'écran précédent (ou `/(tabs)` si l'historique est vide)
 import { useRouter } from 'expo-router';
-// Importation de React et des hooks d'état et mémoïsation
+// React et `useMemo` : mémorise le tri décroissant des notifications par date de création `createdAt` pour éviter des tris répétés à chaque rendu
 import React, { useMemo } from 'react';
-// Composants graphiques de base React Native
+// Primitives React Native : `Pressable` rend chaque carte cliquable (marquage comme lu) et le bouton "Tout marquer comme lu" ; `View`/`Text`/`StyleSheet` dessinent la carte, la pastille "Nouveau" et l'encadré d'action
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-// Gabarit d'écran unifié Masrouf avec en-tête et zone de défilement
+// Conteneur d'écran `Screen` : affiche la barre supérieure avec titre 'Notifications' + flèche retour sur fond crème #FBFAF6 défilable
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants UI : `EmptyState` affiche la carte blanche avec médaillon cloche quand aucune notification n'existe ; `Button` est importé depuis les atomes d'interface
 import { Button, EmptyState } from '@/components/ui';
-// Constantes de thème (palette de couleurs écologiques)
+// Palette officielle Masrouf : fournit `colors.forest` (titres), `colors.coral` (alertes 100% et pastille 'Nouveau'), `colors.mint` (bordure non lue), `colors.muted` et `colors.border`
 import { colors } from '@/constants/theme';
-// Accès au store global Masrouf (SQLite + StoreContext)
+// Store global connecté à SQLite : fournit la liste `notifications`, le compteur `unreadNotificationsCount`, le profil `me` et les actions `markNotificationRead` / `markAllNotificationsRead`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul monétaire et de formatage
+// Utilitaire de formatage monétaire tunisien importé depuis `@/utils/format`
 import { money } from '@/utils/format';
-// Système d'internationalisation et support RTL
+// Système d'internationalisation : fournit `t` pour les libellés, `isRTL` pour l'alignement arabe droite-à-gauche et `langue` pour le formatage régional de la date
 import { useTranslation } from '@/utils/i18n';
-// Type d'entité d'une notification
+// Type TypeScript `InAppNotification` : décrit les champs d'une alerte (type, titre, corps, période, action recommandée, statut lu/non lu, horodatage)
 import type { InAppNotification } from '@/state/types';
 
 /**
@@ -62,7 +78,8 @@ export default function NotificationsScreen() {
   }, [notifications]);
 
   /**
-   * Retourne l'icône et la couleur adaptées selon le type d'alerte financière.
+   * Retourne l'icône `Ionicons`, la couleur de premier plan et le fond pastel de la pastille
+   * adaptés à chaque catégorie d'alerte (`user_registered`, seuils 50/80/100%, achats, dépenses, période).
    */
   const getVisual = (type: InAppNotification['type']) => {
     switch (type) {
@@ -110,7 +127,7 @@ export default function NotificationsScreen() {
         }
       }}
     >
-      {/* 1. Barre d'action supérieure : compteur et bouton tout marquer comme lu */}
+      {/* 1. Barre d'action supérieure : affiche le compteur d'alertes non lues à gauche (droite en RTL) et le bouton 'Tout marquer comme lu' s'il reste des non lues */}
       {list.length > 0 && (
         <View
           style={[
@@ -118,14 +135,14 @@ export default function NotificationsScreen() {
             { flexDirection: isRTL ? 'row-reverse' : 'row' },
           ]}
         >
-          {/* Nombre de notifications non lues */}
+          {/* Nombre de notifications non lues ou confirmation que toutes les alertes sont lues */}
           <Text style={styles.countText}>
             {unreadNotificationsCount > 0
               ? t('non_lues_count', { count: unreadNotificationsCount })
               : t('toutes_alertes_lues')}
           </Text>
 
-          {/* Bouton pour tout marquer comme lu si nécessaire */}
+          {/* Lien cliquable pour marquer toutes les notifications comme lues d'un seul appui */}
           {unreadNotificationsCount > 0 && (
             <Pressable
               onPress={() => actions.markAllNotificationsRead()}
@@ -138,20 +155,22 @@ export default function NotificationsScreen() {
         </View>
       )}
 
-      {/* 3. Liste des notifications ou état vide */}
+      {/* 2. Corps principal : carte d'état vide (cloche verte) si aucune alerte, sinon liste des cartes d'alertes triées */}
       {list.length === 0 ? (
+        // État vide pédagogique affiché lorsqu'aucune alerte n'a encore été générée
         <EmptyState
           icon="notifications-outline"
           title={t('aucune_notification')}
           detail={t('aucune_notification_detail')}
         />
       ) : (
+        // Rendu d'une carte interactive par notification : fond crème ombré + bordure menthe si non lue, fond blanc standard si lue
         list.map((item) => {
           const vis = getVisual(item.type);
           return (
             <Pressable
               key={item.id}
-              // Toucher une notification non lue la marque instantanément comme lue
+              // Toucher une notification non lue la marque instantanément comme lue dans SQLite
               onPress={() => {
                 if (!item.isRead) actions.markNotificationRead(item.id);
               }}
@@ -161,17 +180,19 @@ export default function NotificationsScreen() {
               ]}
               accessibilityRole="button"
             >
-              {/* En-tête de la carte : icône de type, titre et pastille "Nouveau" */}
+              {/* En-tête de la carte : pastille ronde d'icône (34x34), titre + période et badge rouge corail 'Nouveau' */}
               <View
                 style={[
                   styles.cardHeader,
                   { flexDirection: isRTL ? 'row-reverse' : 'row' },
                 ]}
               >
+                {/* Pastille circulaire colorée contenant l'icône correspondant au type d'alerte */}
                 <View style={[styles.iconBox, { backgroundColor: vis.bg }]}>
                   <Ionicons name={vis.icon} size={18} color={vis.color} />
                 </View>
 
+                {/* Colonne titre en gras + période budgétaire concernée (si renseignée) */}
                 <View style={{ flex: 1 }}>
                   <Text style={[styles.titleText, { textAlign: isRTL ? 'right' : 'left' }]}>
                     {item.title}
@@ -183,7 +204,7 @@ export default function NotificationsScreen() {
                   )}
                 </View>
 
-                {/* Pastille visuelle pour les alertes non lues */}
+                {/* Pastille rouge corail 'Nouveau' affichée uniquement tant que l'alerte n'est pas lue */}
                 {!item.isRead && (
                   <View style={styles.newBadge}>
                     <Text style={styles.newBadgeText}>{t('nouveau')}</Text>
@@ -191,12 +212,12 @@ export default function NotificationsScreen() {
                 )}
               </View>
 
-              {/* Corps explicatif de la notification */}
+              {/* Corps explicatif détaillant le seuil atteint ou l'opération enregistrée */}
               <Text style={[styles.bodyText, { textAlign: isRTL ? 'right' : 'left' }]}>
                 {item.body}
               </Text>
 
-              {/* Encadré d'action recommandée */}
+              {/* Encadré beige (#F5F3ED) affichant le conseil ou l'action corrective recommandée si présente */}
               {item.actionRecommended ? (
                 <View style={styles.actionBox}>
                   <Text style={[styles.actionLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
@@ -208,7 +229,7 @@ export default function NotificationsScreen() {
                 </View>
               ) : null}
 
-              {/* Horodatage discret en bas de carte */}
+              {/* Horodatage discret formaté selon la locale (`ar-TN`, `en-US`, `fr-TN`) et aligné à l'opposé du sens de lecture */}
               <Text style={[styles.dateText, { textAlign: isRTL ? 'left' : 'right' }]}>
                 {new Date(item.createdAt).toLocaleDateString(
                   langue === 'ar' ? 'ar-TN' : langue === 'en' ? 'en-US' : 'fr-TN',

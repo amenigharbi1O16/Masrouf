@@ -3,37 +3,72 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-015
  * ÉCRAN : ECRAN-TAB-05 (Réglages et Préférences Utilisateur)
  *
+ * MISSION DU FICHIER :
+ *   Centraliser la gestion du compte utilisateur connecté (`user`, `parent` ou `child`),
+ *   l'affichage de ses catégories suivies, l'accès aux modules de paramétrage (budget, catégories,
+ *   points, sécurité, manuel PDF), le choix de la langue et la déconnexion sécurisée.
+ *
  * RÔLE DU COMPOSANT :
- * Permet à l'utilisateur de gérer son identité et ses préférences personnelles :
- * - Modification du nom d'affichage (`actions.updateProfile`)
- * - Consultation de l'adresse e-mail associée
- * - Liens d'accès direct vers le budget en cours, la gestion des catégories, les points et le changement de mot de passe
- * - Sélecteur de langue d'interface trilingue (Français, Arabe, Anglais)
- * - Déconnexion sécurisée de la session (`actions.logout`)
+ *   Permet à l'utilisateur de gérer son identité et ses préférences personnelles :
+ *   - Modification du nom d'affichage (`actions.updateProfile`)
+ *   - Consultation de l'adresse e-mail associée (en lecture seule)
+ *   - Pour un compte Enfant (`isChild`), affichage du budget mensuel alloué par le parent en lecture seule
+ *   - Visualisation et modification des catégories suivies dans le profil
+ *   - Liens d'accès direct vers le budget en cours, la gestion des catégories, les points, le changement de mot de passe et le manuel PDF
+ *   - Sélecteur de langue d'interface trilingue (Français, Arabe RTL, Anglais)
+ *   - Déconnexion sécurisée de la session (`actions.logout`)
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Offre un point d'entrée unique pour mettre à jour le profil, consulter ou ajuster les
+ *   préférences de l'application, ouvrir la documentation PDF dans la bonne langue et quitter
+ *   proprement sa session (notamment lors d'un changement entre comptes Parent / Enfant).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ *   - Surtitre « COMPTE ENFANT » ou « COMPTE PERSONNEL ».
+ *   - Formulaire profil : champ nom modifiable, champ e-mail figé, champ budget alloué en
+ *     lecture seule (si Enfant), bannière verte de confirmation et bouton secondaire « Enregistrer ».
+ *   - Carte blanche « Vos Catégories » listant les pastilles d'icônes des catégories suivies.
+ *   - Liste de 5 rangées blanches arrondies `Row` avec icônes vertes et chevrons directionnels.
+ *   - Sélecteur de langue en 3 pastilles (« Français », « العربية », « English »).
+ *   - Note sur le stockage local SQLite et bouton rouge « Se déconnecter ».
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ *   - `@expo/vector-icons` (`Ionicons`), `expo-router` (`useRouter`), `react` (`useMemo`, `useState`).
+ *   - `react-native` (`Alert`, `Pressable`, `Text`, `View` — styles définis en ligne).
+ *   - Composants Masrouf : `Screen`, `LanguageSelector`, `AlertBanner`, `Body`, `Button`, `Eyebrow`, `Input`, `SectionTitle`.
+ *   - Store & utilitaires : `useStore`, `formatTND`, `todayISO`, `useTranslation`, `getCategoryIcon`, `ouvrirManuelUtilisation`, `colors`, `radius`.
  *
  * ACTIONS ASSOCIÉES :
- * - Mise à jour du profil dans SQLite
- * - ACTION-USER-15 : Déconnexion de la session
- * - Navigation vers les sous-modules
- *
- * EFFET VISUEL SUR L'INTERFACE :
- * Formulaire de profil avec bouton d'enregistrement secondaire, liste de rangées d'options
- * blanches arrondies avec icônes vertes et chevrons dynamiques, sélecteur de langue en pastilles
- * et bouton rouge de déconnexion.
+ *   - Mise à jour du profil dans SQLite
+ *   - ACTION-USER-15 : Déconnexion de la session
+ *   - Navigation vers les sous-modules
  */
 
+// Icônes vectorielles Ionicons affichées à gauche de chaque ligne d'option, sur les pastilles de catégories et pour les chevrons directionnels
 import { Ionicons } from '@expo/vector-icons';
+// Hook Expo Router permettant de rediriger vers les sous-écrans (`/budget-mois`, `/gerer-categories`, `/points`, `/changer-mot-de-passe`)
 import { useRouter } from 'expo-router';
+// Hooks React pour la mémorisation du budget enfant calculé (`useMemo`) et les états locaux du formulaire profil (`useState`)
 import React, { useMemo, useState } from 'react';
+// Primitives React Native : alerte native informative pour l'enfant (`Alert`), rangées cliquables (`Pressable`), textes (`Text`) et conteneurs (`View`)
 import { Alert, Pressable, Text, View } from 'react-native';
+// Composant affichant les 3 pastilles cliquables de langue (« Français », « العربية », « English ») et déclenchant la bascule RTL
 import { LanguageSelector } from '@/components/LanguageSelector';
+// Conteneur d'écran Masrouf affichant l'en-tête « Réglages », le tiroir de navigation et le ScrollView sécurisé
 import { Screen } from '@/components/Screen';
+// Composants UI atomiques : bannière verte (`AlertBanner`), note texte (`Body`), boutons (`Button`), surtitre (`Eyebrow`), champs formulaire (`Input`) et titres (`SectionTitle`)
 import { AlertBanner, Body, Button, Eyebrow, Input, SectionTitle } from '@/components/ui';
+// Constantes de thème officielles (couleurs blanc, menthe, vert forêt, vert institutionnel, gris atténué, bordure et arrondis)
 import { colors, radius } from '@/constants/theme';
+// Accès au Store global SQLite (base `db`, profil connecté `me` et actions `updateProfile` / `logout`)
 import { useStore } from '@/state/store';
+// Outils de formatage monétaire tunisien exact en 3 décimales (`formatTND`) et date ISO du jour (`todayISO`) pour le calcul du budget enfant
 import { formatTND, todayISO } from '@/utils/format';
+// Système d'internationalisation (FR/EN/AR), traduction de catégories et drapeau `isRTL` pour inverser rangées et chevrons
 import { useTranslation } from '@/utils/i18n';
+// Résolveur d'icône Ionicons associé à chaque catégorie suivie dans la carte « Catégories sélectionnées »
 import { getCategoryIcon } from '@/utils/categoryIcons';
+// Utilitaire ouvrant le manuel d'utilisation PDF intégré dans la langue active (FR, AR ou EN)
 import { ouvrirManuelUtilisation } from '@/utils/pdf';
 
 /**
@@ -74,7 +109,9 @@ function Row({
         minHeight: 60,
       }}
     >
+      {/* Icône vectorielle verte à gauche (ou à droite en RTL) */}
       <Ionicons name={icon} size={22} color={colors.green} />
+      {/* Bloc central contenant le libellé principal et un éventuel sous-titre explicatif */}
       <View style={{ flex: 1 }}>
         <Text
           style={{
@@ -86,6 +123,7 @@ function Row({
         >
           {label}
         </Text>
+        {/* Sous-titre grisé affiché uniquement s'il est fourni (ex: montant alloué pour Enfant) */}
         {detail ? (
           <Text
             style={{
@@ -98,6 +136,7 @@ function Row({
           </Text>
         ) : null}
       </View>
+      {/* Chevron directionnel inversé automatiquement en mode RTL */}
       <Ionicons
         name={isRTL ? 'chevron-back' : 'chevron-forward'}
         size={18}
@@ -134,9 +173,11 @@ export default function SettingsScreen() {
   // État local indiquant si la confirmation de sauvegarde doit être affichée
   const [saved, setSaved] = useState(false);
 
+  // Détection du profil Enfant afin de verrouiller l'édition du budget en lecture seule
   const isChild = me?.role === 'child' || me?.accountType === 'child';
 
-  // Budget alloué au child par le parent sans aucun changement ni ajout
+  // Budget alloué à l'enfant par le parent sans aucun changement ni ajout :
+  // Résout le montant réel du mois courant (budget enfant -> somme des allocations du mois -> champs de secours du profil)
   // Placé AVANT tout return conditionnel pour respecter strictement les règles des Hooks React
   const childAllocatedBudget = useMemo(() => {
     if (!isChild || !me) return 0;
@@ -146,11 +187,13 @@ export default function SettingsScreen() {
     const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
+    // Recherche prioritaire d'un budget actif ou du mois courant rattaché à l'enfant
     const chBudget =
       db.budgets.find(
         (b) => b.userId === me.id && (b.start.slice(0, 7) === currentMonthKey || (b.start <= todayISO() && todayISO() <= b.end))
       ) || db.budgets.find((b) => b.userId === me.id);
 
+    // Somme des allocations transférées par le parent durant le mois courant
     const allocsInMonth = db.allocations
       .filter((a) => a.childId === me.id && a.date >= startOfMonth && a.date <= endOfMonth)
       .reduce((s, a) => s + a.amount, 0);
@@ -161,17 +204,21 @@ export default function SettingsScreen() {
   // Sécurité : si aucun profil utilisateur n'est connecté
   if (!me) return null;
 
-  // Catégories suivies par l'utilisateur
+  // Catégories actuellement suivies par l'utilisateur (résolues depuis `me.categoryIds` dans `db.categories`)
   const userCategories = (me.categoryIds ?? [])
     .map((cid) => db.categories.find((c) => c.id === cid))
     .filter((c): c is NonNullable<typeof c> => Boolean(c));
 
   return (
     <Screen title={t('reglages')}>
+      {/* ============================================================ */}
+      {/* 1. FORMULAIRE DE PROFIL ET BUDGET ALLOUÉ (ENFANT) */}
+      {/* ============================================================ */}
+      {/* Surtitre indiquant le type de compte connecté (COMPTE ENFANT vs COMPTE PERSONNEL) */}
       <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {(isChild ? t('compte_enfant') : t('compte_personnel')).toUpperCase()}
       </Eyebrow>
-      {/* Champ de saisie pour modifier le nom complet de l'utilisateur */}
+      {/* Champ de saisie pour modifier le nom complet de l'utilisateur (réinitialise la bannière `saved` lors de la frappe) */}
       <Input
         label={t('nom_complet')}
         value={name}
@@ -181,9 +228,9 @@ export default function SettingsScreen() {
         }}
         autoCapitalize="words"
       />
-      {/* Champ d'affichage en lecture seule de l'adresse e-mail de connexion */}
+      {/* Champ d'affichage en lecture seule de l'adresse e-mail de connexion (non modifiable) */}
       <Input label={t('email')} value={me.email} editable={false} />
-      {/* Pour le compte enfant : affichage exact du budget alloué par le parent sans altération */}
+      {/* Bloc spécifique au compte Enfant : champ en lecture seule (`editable={false}`) affichant exactement le budget mensuel alloué par le parent */}
       {isChild ? (
         <Input
           label={t('budget_alloue') || 'Budget alloué par le parent'}
@@ -191,9 +238,9 @@ export default function SettingsScreen() {
           editable={false}
         />
       ) : null}
-      {/* Bannière de confirmation verte affichée dès que les modifications sont enregistrées */}
+      {/* Bannière de confirmation verte affichée dès que le nouveau nom est enregistré dans SQLite */}
       {saved ? <AlertBanner tone="success" title={t('profil_enregistre')} /> : null}
-      {/* Bouton d'action pour enregistrer le nouveau nom (actif uniquement si le nom a changé) */}
+      {/* Bouton secondaire vert menthe pour enregistrer le nom (désactivé si vide ou inchangé) */}
       <Button
         label={t('enregistrer')}
         variant="secondary"
@@ -204,11 +251,14 @@ export default function SettingsScreen() {
         }}
       />
 
-      {/* Section : Vos Catégories Suivies dans le Profil */}
+      {/* ============================================================ */}
+      {/* 2. VOS CATÉGORIES SUIVIES DANS LE PROFIL */}
+      {/* ============================================================ */}
       <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('vos_categories')}
       </SectionTitle>
 
+      {/* Carte blanche listant les catégories suivies sous forme de pastilles avec lien d'édition vers `/gerer-categories` */}
       <View
         style={{
           backgroundColor: colors.white,
@@ -219,6 +269,7 @@ export default function SettingsScreen() {
           borderColor: colors.border,
         }}
       >
+        {/* En-tête de la carte : icône étiquette + titre et pastille compteur du nombre de catégories suivies */}
         <View
           style={{
             flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -239,6 +290,7 @@ export default function SettingsScreen() {
               {isRTL ? 'الفئات المحددة' : 'Catégories sélectionnées'}
             </Text>
           </View>
+          {/* Pastille menthe affichant le compteur total (ex: "5 suivies") */}
           <View
             style={{
               backgroundColor: colors.mint,
@@ -255,6 +307,7 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        {/* Grille flexible de pastilles de catégories suivies (icône + nom traduit) ou texte d'état vide */}
         {userCategories.length > 0 ? (
           <View
             style={{
@@ -304,6 +357,7 @@ export default function SettingsScreen() {
           </Text>
         )}
 
+        {/* Lien bas de carte ouvrant l'écran complet de gestion des catégories */}
         <Pressable
           onPress={() => router.push('/gerer-categories')}
           style={{
@@ -327,11 +381,16 @@ export default function SettingsScreen() {
         </Pressable>
       </View>
 
+      {/* ============================================================ */}
+      {/* 3. LIENS DE PRÉFÉRENCES ET ACCÈS AUX SOUS-ÉCRANS */}
+      {/* ============================================================ */}
       <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('preferences')}
       </SectionTitle>
 
-      {/* Ligne cliquable vers l'écran de modification du budget mensuel */}
+      {/* Lien "Budget du mois" :
+          - Enfant (`isChild`) : affiche en sous-titre le montant alloué par le parent et ouvre une `Alert` lecture seule au clic
+          - Utilisateur / Parent : ouvre l'écran `/budget-mois` en mode édition */}
       <Row
         icon="wallet-outline"
         label={t('budget_du_mois')}
@@ -352,7 +411,7 @@ export default function SettingsScreen() {
         }}
         isRTL={isRTL}
       />
-      {/* Ligne cliquable vers l'écran d'activation/désactivation des catégories */}
+      {/* Lien vers l'écran d'activation, création et suppression des catégories */}
       <Row
         icon="pricetags-outline"
         label={t('gerer_categories')}
@@ -360,7 +419,7 @@ export default function SettingsScreen() {
         onPress={() => router.push('/gerer-categories')}
         isRTL={isRTL}
       />
-      {/* Ligne cliquable vers l'écran de gamification et d'historique des points */}
+      {/* Lien vers l'écran de gamification affichant le score de points et l'historique des périodes réussies */}
       <Row
         icon="trophy-outline"
         label={t('points')}
@@ -368,14 +427,14 @@ export default function SettingsScreen() {
         onPress={() => router.push('/points')}
         isRTL={isRTL}
       />
-      {/* Ligne cliquable vers l'écran de changement sécurisé du mot de passe */}
+      {/* Lien vers l'écran de modification sécurisée du mot de passe du compte */}
       <Row
         icon="lock-closed-outline"
         label={t('changer_mot_de_passe')}
         onPress={() => router.push('/changer-mot-de-passe')}
         isRTL={isRTL}
       />
-      {/* Cadre cliquable du Manuel d'utilisation PDF dans la langue active (FR, AR, EN) */}
+      {/* Lien ouvrant la visionneuse du Manuel d'utilisation PDF dans la langue active (FR, AR ou EN) */}
       <Row
         icon="document-text-outline"
         label={t('manuel_utilisation')}
@@ -384,16 +443,23 @@ export default function SettingsScreen() {
         isRTL={isRTL}
       />
 
+      {/* ============================================================ */}
+      {/* 4. SÉLECTEUR DE LANGUE TRILINGUE (FR / العربية / EN) */}
+      {/* ============================================================ */}
       <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('langue')}
       </SectionTitle>
-      {/* Sélecteur visuel sous forme de pastilles pour basculer instantanément de langue */}
+      {/* Pastilles interactives changeant instantanément la langue de l'interface et activant le mode miroir RTL pour l'arabe */}
       <LanguageSelector />
 
+      {/* ============================================================ */}
+      {/* 5. INFORMATION STOCKAGE LOCAL & DÉCONNEXION SÉCURISÉE */}
+      {/* ============================================================ */}
+      {/* Note explicative rassurant l'utilisateur sur la conservation locale des données sur l'appareil */}
       <Body style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('stockage_local_info')}
       </Body>
-      {/* Bouton d'action rouge pour fermer la session utilisateur en toute sécurité */}
+      {/* Bouton rouge corail (« danger ») fermant immédiatement la session active via `actions.logout` */}
       <Button label={t('se_deconnecter')} variant="danger" onPress={actions.logout} />
     </Screen>
   );

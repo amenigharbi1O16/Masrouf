@@ -3,37 +3,50 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-047
  * COMPOSANT : ProductThumb (Vignette Carrée Visuelle de Produit)
  *
- * RÔLE DU COMPOSANT :
+ * MISSION DU FICHIER / RÔLE DU COMPOSANT :
  * Affiche l'avatar visuel d'un produit :
  * - Si une image (`uri`) est présente : effectue le rendu d'une balise `Image` avec coins arrondis.
  * - Si aucune photo n'est associée : génère une tuile carrée élégante sur fond vert menthe doux (`colors.mint`)
  *   avec l'icône de sac de courses (`bag-outline`) en vert forêt, identique au design de l'application.
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Vignette carrée (48x48px par défaut) aux angles doux (radius 14px),
- * garantissant une uniformité esthétique sur les listes de produits, tickets d'achat et fiches d'articles.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Centralise l'affichage de la miniature produit dans les listes de courses, fiches d'articles,
+ * tickets d'achat et résultats de recherche tout en garantissant un repli propre sans photo.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / EFFET VISUEL SUR L'INTERFACE :
+ * Vignette carrée (48x48px par défaut) aux angles doux (radius 14px) affichant soit la photo
+ * réelle du produit, soit un carré vert menthe contenant une icône vectorielle vert forêt centrée.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`React`) : rendu JSX du composant vignette.
+ * - `react-native` (`Image`, `StyleSheet`, `View`) : affichage de la photo réelle ou de la tuile carrée de repli.
+ * - `@expo/vector-icons` (`Ionicons`) : icône vectorielle affichée lorsqu'aucune photo n'est fournie (par défaut `bag-outline`).
+ * - `@/constants/theme` (`colors`) : fournit `colors.mint` (fond de tuile) et `colors.forest` (couleur de l'icône).
  */
 
-// Importation de React
+// Import de React nécessaire au rendu JSX de la vignette produit
 import React from 'react';
-// Importation des composants visuels React Native
+// Primitifs React Native :
+// - `Image` : affiche à l'écran la photo du produit quand une URI est disponible
+// - `StyleSheet` : définit le style de la boîte carrée vert menthe utilisée en absence de photo
+// - `View` : conteneur carré centrant l'icône vectorielle par défaut
 import { Image, StyleSheet, View } from 'react-native';
-// Importation des icônes vectorielles Ionicons
+// Icônes vectorielles Ionicons : affiche l'icône de secours centrée (par défaut `bag-outline`) si le produit n'a pas de photo
 import { Ionicons } from '@expo/vector-icons';
-// Constantes de thème (couleurs écologiques)
+// Palette thématique officielle : fournit `colors.mint` (fond vert menthe doux) et `colors.forest` (icône vert forêt)
 import { colors } from '@/constants/theme';
 
 /**
  * Interface des propriétés du composant ProductThumb.
  */
 interface ProductThumbProps {
-  // Nom du produit
+  // Nom du produit (conservé dans la signature des props pour l'identification côté appelant)
   name: string;
   // URI locale ou distante de l'image (optionnelle)
   uri?: string;
   // Taille en pixels du conteneur carré (défaut : 48px)
   size?: number;
-  // Nom d'icône personnalisé optionnel
+  // Nom d'icône personnalisé optionnel (remplace 'bag-outline' s'il est fourni)
   icon?: keyof typeof Ionicons.glyphMap;
 }
 

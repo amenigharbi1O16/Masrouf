@@ -1,20 +1,77 @@
+/**
+ * FICHIER : src/app/(tabs)/index.tsx
+ * ÉCRAN : Onglet Accueil / Tableau de Bord Principal (`/(tabs)`)
+ *
+ * MISSION DU FICHIER :
+ *   Fournir l'écran d'accueil central de l'application Masrouf, adapté dynamiquement au rôle
+ *   de l'utilisateur connecté (`user`, `parent`/`admin` ou `child`), pour piloter son budget
+ *   en temps réel depuis la base locale SQLite :
+ *   1. Afficher la période budgétaire active (ou le mois civil courant par défaut à 0.000 DT).
+ *   2. Présenter la carte verte de synthèse du budget et permettre son édition (ou sa répartition
+ *      par catégories pour un compte enfant doté d'une allocation).
+ *   3. Donner accès à l'ajout rapide d'une catégorie (`CustomCategoryModal`), à la création d'un
+ *      achat détaillé (`/nouveau-produit`) et à l'ajout d'une dépense directe (`/nouvelle-depense`).
+ *   4. Suivre la consommation de chaque enveloppe catégorielle et, pour le Parent, l'avancement
+ *      agrégé des budgets alloués à ses enfants (sans exposer leurs achats individuels).
+ *   5. Afficher les 5 dernières transactions réelles et proposer un bouton microphone de dictée vocale.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   C'est la tour de contrôle quotidienne de l'utilisateur : dès l'ouverture de l'app, il voit
+ *   combien il lui reste à dépenser, s'il approche d'un seuil d'alerte (80% ou dépassement),
+ *   et accède en un geste aux actions financières principales ainsi qu'à l'assistant vocal.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   - Barre d'en-tête saluant l'utilisateur par son prénom (`Bonjour, [Prénom]`).
+ *   - Ligne du mois actif et raccourci vers l'onglet Calendrier.
+ *   - Grande carte verte `BudgetCard` (solde disponible, dépensé, total, jauge %, bouton de
+ *     partitionnement réservé aux enfants ayant un budget alloué).
+ *   - Pilule menthe « Ajouter une catégorie » sous la carte à droite (ou à gauche en RTL).
+ *   - Encart d'information si le budget vaut 0 (avec bouton « Définir le budget du mois » masqué pour l'enfant).
+ *   - Bannière d'alerte contextuelle `AlertBanner` (sain, alerte 80% ou budget dépassé).
+ *   - Deux boutons d'action côte à côte : « Ajouter un achat » (vert forêt) et « Ajouter une dépense » (blanc bordé).
+ *   - Section « Vos Catégories » avec cartes `CategoryCard` dépliables ou carte d'invitation vide.
+ *   - Section « Budget des enfants » visible uniquement pour les comptes `parent` / `admin`.
+ *   - Liste des 5 dernières transactions (`TransactionRow` pour les achats, `ExpenseCard` pour les dépenses).
+ *   - Bouton microphone circulaire vert forêt en bas de page ouvrant la saisie vocale intelligente.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ *   - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture des paramètres de retour et navigation.
+ *   - `react` & `react-native` : hooks d'état/effet/mémo et primitives UI natives (`View`, `Text`, `TouchableOpacity`, `Pressable`, `Alert`).
+ *   - `@expo/vector-icons` (`Ionicons`) : icônes vectorielles des boutons, cartes vides et micro vocal.
+ *   - Composants Masrouf (`Screen`, `BudgetCard`, `CategoryCard`, `ExpenseCard`, `TransactionRow`,
+ *     `CustomCategoryModal`, `VoiceTransactionModal`, `AlertBanner`, `Button`, `EmptyState`, `Eyebrow`, `SectionTitle`).
+ *   - Store, sélecteurs, thème, formatage, icônes de catégories et i18n RTL.
+ */
+
+// Hooks Expo Router : récupération des paramètres de redirection (messages de succès) et navigation impérative entre écrans
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Hooks React : effets de bord (défilement/gamification), mémoïsation des calculs, références de scroll et états locaux
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-// Composants de base de React Native pour la mise en page, les boutons tactiles et les alertes natives
+// Composants de base de React Native pour la mise en page (View, Text), boutons tactiles (Pressable, TouchableOpacity) et alertes natives (Alert) ; ScrollView et StyleSheet restent disponibles dans l'import standard (le scroll principal est géré par Screen)
 import { Alert, Pressable, ScrollView, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+// Bibliothèque d'icônes vectorielles affichant les pictogrammes des boutons d'actions, des catégories vides et du bouton microphone
 import { Ionicons } from '@expo/vector-icons';
+// Cartes métier de l'accueil : carte budget verte principale, cartes de progression par catégorie et lignes d'achats/dépenses récents
 import { BudgetCard, CategoryCard, ExpenseCard, TransactionRow } from '@/components/Cards';
-// Modal de création rapide d'une catégorie personnalisée
+// Modal de création rapide d'une catégorie personnalisée (affichée au clic sur la pilule "+ Ajouter une catégorie")
 import { CustomCategoryModal } from '@/components/CustomCategoryModal';
-// Modal de saisie vocale intelligente pour tous les types d'utilisateurs
+// Modal de saisie vocale intelligente pour tous les types d'utilisateurs (affichée au clic sur le bouton microphone en bas)
 import { VoiceTransactionModal } from '@/components/VoiceTransactionModal';
+// Gabarit d'écran standard Masrouf affichant l'en-tête "Bonjour, [Prénom]", le menu tiroir et le ScrollView sécurisé
 import { Screen } from '@/components/Screen';
+// Composants UI atomiques : bannières d'alerte de seuil (AlertBanner), boutons (Button), état vide (EmptyState), surtitre mois (Eyebrow) et titres de section (SectionTitle)
 import { AlertBanner, Button, EmptyState, Eyebrow, SectionTitle } from '@/components/ui';
+// Constantes de thème officielles (couleurs vert forêt/menthe/corail, arrondis de cartes/pilules et espacements)
 import { colors, radius, space } from '@/constants/theme';
+// Sélecteurs financiers SQLite : calcul de consommation par catégorie, nom de catégorie, points de récompense et synthèse globale du budget
 import { categoryConsumptionStats, categoryName, pointsFor, summarize } from '@/state/selectors';
+// Hook d'accès au Store global SQLite (données `db`, utilisateur connecté `me` et période active `selectedBudget`)
 import { useStore } from '@/state/store';
+// Fonctions de formatage localisé : dates d'opérations, intervalle calendaire, montants en DT, nom du mois et parsing ISO
 import { fmtDateLocale, fmtRange, money, monthNameLocale, parseISO, short } from '@/utils/format';
+// Hook d'internationalisation fournissant les libellés traduits (`t`), le nom traduit des catégories, la langue et le mode miroir arabe (`isRTL`)
 import { useTranslation } from '@/utils/i18n';
+// Utilitaire associant chaque catégorie ou dépense à son icône Ionicons affichée dans les cartes
 import { getCategoryIcon } from '@/utils/categoryIcons';
 
 /**
@@ -51,6 +108,7 @@ export default function HomeScreen() {
     t?: string;
   }>();
 
+  // Références React pour contrôler le défilement vertical de `Screen` et mémoriser la position Y de la section "Vos Catégories"
   const scrollRef = useRef<any>(null);
   const categoriesY = useRef<number>(0);
 
@@ -108,21 +166,29 @@ export default function HomeScreen() {
   const defaultRangeText = fmtRange(currentMonthStart, currentMonthEnd, langue);
 
   // Valeurs budgétaires garanties réelles (0 lorsqu'aucun budget n'a été attribué)
+  // Détection du profil Enfant : adapte le calcul du budget et le comportement de la carte principale
   const isChild = me?.role === 'child' || me?.accountType === 'child';
+  // Pour un enfant, recherche de son budget alloué actif (ou du premier budget qui lui est rattaché)
   const childBudget = isChild ? (budget || db.budgets.find((b) => b.userId === me.id)) : null;
+  // Cumul total des achats + dépenses déjà effectués par l'enfant
   const childSpent = isChild
     ? db.purchases.filter((p) => p.userId === me.id).reduce((s, p) => s + p.price, 0) +
       db.expenses.filter((e) => e.userId === me.id).reduce((s, e) => s + e.amount, 0)
     : 0;
+  // Plafond total de l'enfant résolu en cascade depuis son budget, son allocation ou son solde mensuel
   const childTotal = isChild ? (childBudget?.total || me?.allocatedTotal || me?.balance || me?.budgetMensuel || 0) : 0;
+  // Montant disponible restant à dépenser pour l'enfant (borné à 0 minimum)
   const childAvailable = isChild
     ? (me?.balance !== undefined ? me.balance : Math.max(0, childTotal - childSpent))
     : 0;
 
+  // Montants unifiés transmis à `BudgetCard` quel que soit le profil (Enfant vs Utilisateur / Parent)
   const availableAmount = isChild ? childAvailable : (sum ? sum.left : 0);
   const spentAmount = isChild ? (sum ? sum.spent : childSpent) : (sum ? sum.spent : 0);
   const totalBudgetAmount = isChild ? childTotal : (sum ? sum.total : 0);
+  // Pourcentage consommé affiché dans la jauge et le libellé sous la barre verte
   const consumedPct = totalBudgetAmount > 0 ? Math.round((spentAmount / totalBudgetAmount) * 100) : 0;
+  // Libellé textuel de la plage de dates affiché au-dessus et dans la carte de budget
   const displayRange = budget ? fmtRange(budget.start, budget.end, langue) : defaultRangeText;
 
   // Liste des enfants rattachés au parent
@@ -223,6 +289,7 @@ export default function HomeScreen() {
     return [...myPurchases, ...myExpenses].sort((a, b) => b.date.localeCompare(a.date));
   }, [db, me, budget, currentMonthStart, currentMonthEnd]);
 
+  // Enveloppe budgétaire retenue pour lire les allocations par catégorie (budget enfant ou budget principal)
   const activeBudget = isChild ? (childBudget || budget) : budget;
 
   // Liste des catégories à afficher sur le tableau de bord :
@@ -238,10 +305,14 @@ export default function HomeScreen() {
     return Array.from(new Set([...followed, ...allocKeys]));
   }, [me?.categoryIds, activeBudget]);
 
+  // Limitation initiale à 3 cartes de catégories (ou affichage intégral lorsque `expanded` est vrai)
   const shown = expanded ? displayCategoryIds : displayCategoryIds.slice(0, 3);
+  // Catégories supplémentaires repliées sous forme de ligne synthétique
   const rest = displayCategoryIds.slice(3);
+  // Somme des allocations des catégories masquées affichée en bout de ligne repliée
   const restAlloc = rest.reduce((a, id) => a + (activeBudget?.allocations?.[id] ?? 0), 0);
 
+  // Date de référence utilisée pour afficher le nom du mois et l'année dans le surtitre supérieur
   const displayMonthDate = budget ? parseISO(budget.start) : now;
 
   // Sécurité : si aucun utilisateur n'est connecté
@@ -254,7 +325,7 @@ export default function HomeScreen() {
       scrollRef={scrollRef}
       // Aucun bouton flottant redondant : actions uniques et distinctes intégrées directement dans la page
     >
-      {/* 1. En-tête de période calendaire */}
+      {/* 1. En-tête de période calendaire : affiche le mois/année en majuscules et un raccourci vers l'onglet Calendrier */}
       <View
         style={{
           flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -263,10 +334,12 @@ export default function HomeScreen() {
           marginBottom: 6,
         }}
       >
+        {/* Surtitre mois + année + intervalle exact de la période active */}
         <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
           {monthNameLocale(displayMonthDate.getUTCMonth(), langue).toUpperCase()}{' '}
           {displayMonthDate.getUTCFullYear()} · {displayRange}
         </Eyebrow>
+        {/* Lien cliquable "Calendrier ›" inversé en RTL pour changer de période budgétaire */}
         <Pressable
           onPress={() => router.push('/(tabs)/calendrier')}
           hitSlop={8}
@@ -278,7 +351,10 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      {/* 2. Carte principale de Budget (commence à 0 lorsqu'aucun budget n'a été alloué) */}
+      {/* 2. Carte principale de Budget (commence à 0 lorsqu'aucun budget n'a été alloué)
+             Comportement différencié selon le rôle :
+             - Enfant (`isChild`) : ouvre la répartition sur ses catégories si un budget existe, sinon alerte explicative ; affiche le bouton de partitionnement.
+             - Utilisateur / Parent : ouvre `/budget-mois` en création ou en modification du budget actif. */}
       <BudgetCard
         available={availableAmount}
         spent={spentAmount}
@@ -389,7 +465,9 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Message clair et bouton si aucun budget n'a encore été saisi (affiche 0 partout) */}
+      {/* Encart pédagogique affiché lorsqu'aucun budget n'est encore défini (0.000 DT) :
+          - Enfant : message passif indiquant d'attendre l'allocation du parent (sans bouton de création)
+          - Utilisateur / Parent : message + bouton secondaire "Définir le budget du mois" vers `/budget-mois` */}
       {totalBudgetAmount === 0 && (
         <View
           style={{
@@ -407,6 +485,7 @@ export default function HomeScreen() {
               ? (isRTL ? 'لم يتم تعيين أي ميزانية لك بعد من قِبل والدك.' : 'Aucun budget ne vous a encore été alloué par votre parent.')
               : (isRTL ? 'لم يتم تحديد أي ميزانية لهذا الشهر.' : 'Aucun budget défini pour ce mois.')}
           </Text>
+          {/* Seuls les profils autonomes (User / Parent / Admin) peuvent créer leur propre budget mensuel */}
           {me.role !== 'child' && (
             <Button
               label={isRTL ? 'تحديد ميزانية الشهر' : 'Définir le budget du mois'}
@@ -417,7 +496,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* 4. Alertes de seuils budgétaires (s'il y a un budget actif) */}
+      {/* 4. Alertes visuelles de seuils budgétaires (vert si sain, doré si >= 80%, rouge si dépassé) */}
       {sum && sum.status === 'healthy' && (
         <AlertBanner
           tone="success"
@@ -440,7 +519,7 @@ export default function HomeScreen() {
         />
       )}
 
-      {/* 5. Deux actions clairement distinctes : "Ajouter un achat / produit" et "Ajouter une dépense" */}
+      {/* 5. Barre de deux actions principales distinctes : "Ajouter un achat / produit" (carte pleine vert forêt) et "Ajouter une dépense" (carte blanche encadrée vert forêt) */}
       <View
         style={{
           flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -448,7 +527,7 @@ export default function HomeScreen() {
           marginVertical: 10,
         }}
       >
-        {/* Action 1 : Ajouter un achat / produit */}
+        {/* Action 1 : Bouton plein vert forêt avec icône panier ouvrant `/nouveau-produit` */}
         <TouchableOpacity
           onPress={() => router.push('/nouveau-produit')}
           style={{
@@ -481,7 +560,7 @@ export default function HomeScreen() {
           </Text>
         </TouchableOpacity>
 
-        {/* Action 2 : Ajouter une dépense */}
+        {/* Action 2 : Bouton blanc à bordure vert forêt avec icône reçu ouvrant `/nouvelle-depense` */}
         <TouchableOpacity
           onPress={() => router.push('/nouvelle-depense')}
           style={{
@@ -517,13 +596,14 @@ export default function HomeScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* 6. Section Vos Catégories */}
+      {/* 6. Section "Vos Catégories" : affiche jusqu'à 3 cartes `CategoryCard` (dépliables) et le lien vers `/gerer-categories` */}
       <View
         onLayout={(e) => {
           categoriesY.current = e.nativeEvent.layout.y;
         }}
         style={{ marginTop: 8, marginBottom: 8 }}
       >
+        {/* En-tête de section : titre "Vos catégories" + lien "Gérer ›" */}
         <View
           style={{
             flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -557,8 +637,10 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {/* Affichage des cartes par catégorie si l'utilisateur suit des catégories, sinon carte blanche d'invitation */}
         {displayCategoryIds.length > 0 ? (
           <>
+            {/* Cartes des catégories visibles (3 premières par défaut ou toutes si `expanded` = true) */}
             {shown.map((id) => {
               const rawCatName = categoryName(db, id);
               const translatedCatName = traduireCategorie(rawCatName);
@@ -590,6 +672,7 @@ export default function HomeScreen() {
               );
             })}
 
+            {/* Ligne cliquable résumant les catégories au-delà des 3 premières : déplie la liste complète au clic */}
             {!expanded && rest.length > 0 && (
               <Pressable
                 onPress={() => setExpanded(true)}
@@ -619,6 +702,7 @@ export default function HomeScreen() {
               </Pressable>
             )}
 
+            {/* Bouton "Voir moins" permettant de replier les catégories supplémentaires */}
             {expanded && rest.length > 0 && (
               <Pressable
                 onPress={() => setExpanded(false)}
@@ -632,6 +716,7 @@ export default function HomeScreen() {
             )}
           </>
         ) : (
+          // Carte blanche affichée lorsque l'utilisateur (User, Parent ou Enfant) ne suit encore aucune catégorie
           <View
             style={{
               backgroundColor: colors.white,
@@ -644,6 +729,7 @@ export default function HomeScreen() {
               gap: 10,
             }}
           >
+            {/* Icône étiquettes vert forêt centrée au-dessus du message d'invitation */}
             <Ionicons name="pricetags-outline" size={30} color={colors.forest} />
             <Text
               style={{
@@ -677,9 +763,11 @@ export default function HomeScreen() {
         )}
       </View>
 
-      {/* 7. Suivi budgétaire des enfants pour le parent (sans révéler le détail d'achats) */}
+      {/* 7. Suivi budgétaire des enfants réservé aux comptes `parent` / `admin` :
+             Affiche pour chaque enfant rattaché une carte blanche (nom, dépensé / alloué, barre de progression verte ou corail si >100%, reste et %), sans jamais révéler le détail de ses achats */}
       {(me.role === 'parent' || me.role === 'admin') && childrenProgress.length > 0 && (
         <View style={{ marginTop: 14, marginBottom: 8 }}>
+          {/* Titre "Budget des enfants" + lien "Gérer ›" vers `/(admin)/enfants` */}
           <View
             style={{
               flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -702,6 +790,7 @@ export default function HomeScreen() {
             </Pressable>
           </View>
 
+          {/* Carte individuelle par enfant avec barre de progression et reste disponible */}
           {childrenProgress.map((cp) => (
             <View
               key={cp.child.id}
@@ -714,6 +803,7 @@ export default function HomeScreen() {
                 borderColor: colors.border,
               }}
             >
+              {/* Ligne supérieure : prénom de l'enfant et ratio dépensé / alloué */}
               <View
                 style={{
                   flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -730,6 +820,7 @@ export default function HomeScreen() {
                 </Text>
               </View>
 
+              {/* Piste et jauge de progression horizontale (corail si dépassement > 100%, vert forêt sinon) */}
               <View
                 style={{
                   height: 8,
@@ -748,6 +839,7 @@ export default function HomeScreen() {
                 />
               </View>
 
+              {/* Pied de carte : montant restant à dépenser et pourcentage consommé */}
               <View
                 style={{
                   flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -773,7 +865,7 @@ export default function HomeScreen() {
         </View>
       )}
 
-      {/* 8. Transactions récentes */}
+      {/* 8. Transactions récentes : affiche un `EmptyState` si vide ou les 5 opérations les plus récentes (cliquables pour modification) */}
       <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left', marginTop: 10 }}>
         {t('transactions_recentes')}
       </SectionTitle>
@@ -794,6 +886,7 @@ export default function HomeScreen() {
           const fullDetail = [safeDetail, formattedDate].filter(Boolean).join(' · ');
           const uniqueKey = `${tItem.kind}-${tItem.id}-${index}`;
 
+          // Achat d'un article : rendu en `TransactionRow` avec montant négatif ouvrant `/modifier-achat`
           if (tItem.kind === 'purchase') {
             return (
               <TransactionRow
@@ -808,6 +901,7 @@ export default function HomeScreen() {
             );
           }
 
+          // Dépense directe forfaitaire : rendue en `ExpenseCard` avec icône de catégorie ouvrant `/modifier-depense`
           return (
             <ExpenseCard
               key={uniqueKey}
@@ -823,7 +917,7 @@ export default function HomeScreen() {
         })
       )}
 
-      {/* 9. Bouton Microphone en bas de la Home pour la saisie vocale intelligente */}
+      {/* 9. Bouton Microphone (FAB vocal) centré en bas de l'accueil : cercle vert forêt (58x58) avec icône micro menthe et ombre portée, ouvrant `VoiceTransactionModal` */}
       <View style={{ alignItems: 'center', marginTop: 20, marginBottom: 24 }}>
         <TouchableOpacity
           onPress={() => setVoiceModalOpen(true)}
@@ -846,12 +940,13 @@ export default function HomeScreen() {
         >
           <Ionicons name="mic" size={28} color={colors.mint} />
         </TouchableOpacity>
+        {/* Indication textuelle sous le bouton microphone invitant à parler */}
         <Text style={{ fontSize: 12, color: colors.muted, marginTop: 6, fontWeight: '500' }}>
           {isRTL ? 'اضغط للتحدث' : 'Appuyez pour dicter'}
         </Text>
       </View>
 
-      {/* Boîte modale de création de catégorie */}
+      {/* Boîte modale de création de catégorie : portée `family` pour le Parent/Admin et `personal` pour User/Enfant */}
       <CustomCategoryModal
         visible={categoryModalOpen}
         onClose={() => setCategoryModalOpen(false)}
@@ -865,13 +960,14 @@ export default function HomeScreen() {
         scope={me.role === 'parent' || me.role === 'admin' ? 'family' : 'personal'}
       />
 
-      {/* Boîte modale de saisie vocale intelligente */}
+      {/* Boîte modale de saisie vocale intelligente (reconnaissance vocale multilingue FR/AR/EN + aperçu éditable) */}
       <VoiceTransactionModal
         visible={voiceModalOpen}
         onClose={() => setVoiceModalOpen(false)}
         onSuccess={() => setVoiceModalOpen(false)}
       />
 
+      {/* Marge inférieure de respiration en fin de défilement (les styles de ce composant sont déclarés en ligne sur chaque vue) */}
       <View style={{ height: 10 }} />
     </Screen>
   );

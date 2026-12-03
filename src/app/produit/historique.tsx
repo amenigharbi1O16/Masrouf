@@ -22,33 +22,41 @@
  * - Grand titre 'Chaque prix, en mémoire.'.
  * - Ligne récapitulative 'X achats' et total dépensé en DT.
  * - Cartes blanches des tickets de caisse avec icône sac de courses vert menthe.
- * - Graphique SVG de la courbe de prix.
+ * - Graphique linéaire React Native (`PriceChart`) de la courbe de prix.
  * - Bouton vert menthe 'Modifier le dernier achat'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture de l'ID produit en URL et navigation vers `/modifier-achat`, `/nouvel-achat` ou `/budget-mois`.
+ * - `react` (`React`) : rendu JSX de la page d'historique chronologique.
+ * - `react-native` (`Pressable`, `StyleSheet`, `Text`, `View`) : cartes tactiles des tickets de caisse, tuile d'icône et feuille de styles.
+ * - `@expo/vector-icons` (`Ionicons`) : icône sac de courses (`bag-outline`, 22px, vert forêt) dans chaque carte d'achat.
+ * - Composants internes (`PriceChart`, `Screen`, `Button`, `EmptyState`, `Eyebrow`) : courbe de prix unitaire, état vide adaptatif et barre de navigation.
+ * - Constantes, Sélecteurs, Store & utilitaires (`colors`, `radius`, `productPurchases`, `unitOf`, `useStore`, `format`, `i18n`) : lecture SQLite, calcul de prix unitaire et traduction FR/AR.
  */
 
-// Outils de récupération des paramètres d'URL et navigation Expo Router
+// Hooks Expo Router : `useLocalSearchParams` lit l'ID produit et `useRouter` ouvre `/modifier-achat`, `/nouvel-achat` ou `/budget-mois`
 import { useLocalSearchParams, useRouter } from 'expo-router';
-// Importation de React
+// Importation de `React` pour le rendu JSX du journal d'achats
 import React from 'react';
-// Composants de mise en page React Native
+// Primitives React Native : `Pressable` (carte cliquable d'un ticket), `StyleSheet`, `Text` et `View`
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-// Icônes vectorielles Ionicons
+// Icônes vectorielles Ionicons : affiche l'icône sac de courses (`bag-outline`, 22px) dans la tuile carrée vert menthe de chaque ticket
 import { Ionicons } from '@expo/vector-icons';
-// Composant de tracé vectoriel du graphique des prix
+// Graphique linéaire React Native (`PriceChart`) affichant dans une carte blanche l'évolution du prix unitaire (DT / unité) et les mois en abscisse
 import { PriceChart } from '@/components/PriceChart';
-// Conteneur d'écran standardisé avec barre supérieure
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : bouton vert menthe en pied de page, écran vide si 0 achat et surtitre majuscule
 import { Button, EmptyState, Eyebrow } from '@/components/ui';
-// Constantes de thème officielles
+// Constantes de thème officielles (`colors.mint`, `colors.forest`, `colors.white`, `colors.muted`, `radius.card`) stylisant cartes, tuiles et typographie
 import { colors, radius } from '@/constants/theme';
-// Sélecteurs de données SQLite (achats d'un produit, calcul de prix unitaire)
+// Sélecteurs de données SQLite : `productPurchases` trie les achats du produit chronologiquement et `unitOf` calcule le prix unitaire
 import { productPurchases, unitOf } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite exposant `db` (produits et achats) et `selectedBudget`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul monétaire et de dates
+// Fonctions utilitaires : date locale (`fmtDateLocale`), formatage DT (`money`), abréviation du mois sur le graphe (`monthShortLocale`) et `parseISO`
 import { fmtDateLocale, money, monthShortLocale, parseISO } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (FR/AR), `isRTL` (inversion droite-gauche) et `langue`
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -57,7 +65,7 @@ import { useTranslation } from '@/utils/i18n';
  * RÔLE DANS L'APPLICATION :
  *   Extrait toutes les lignes de la table SQLite `purchases` liées au `productId` et calcule la somme globale dépensée.
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   La vue complète avec le récapitulatif financier, la liste des tickets de caisse, la courbe SVG et le bouton d'édition.
+ *   La vue complète avec le récapitulatif financier, la liste des tickets de caisse, la courbe `PriceChart` et le bouton d'édition.
  */
 export default function PurchaseHistoryScreen() {
   // Hook de navigation Expo Router
@@ -97,7 +105,8 @@ export default function PurchaseHistoryScreen() {
   // Unité de référence
   const unit = last?.unit ?? product.unit;
 
-  // Préparation des points chronologiques pour le graphique SVG
+  // Préparation des points chronologiques pour le graphique linéaire (`PriceChart`) :
+  // filtre sur l'unité de référence et garde les 6 derniers achats avec mois en abscisse (`label`) et prix unitaire (`value`)
   const series = list
     .filter((p) => p.unit === unit)
     .slice(-6)
@@ -212,7 +221,7 @@ export default function PurchaseHistoryScreen() {
         ))
       )}
 
-      {/* Graphique vectoriel SVG d'évolution du prix unitaire */}
+      {/* Graphique linéaire React Native (`PriceChart`) : carte blanche affichant la courbe des prix unitaires (DT / unité ou DT) et les mois en bas */}
       {list.length > 0 && (
         <PriceChart
           title={unit ? `${t('prix_unitaire')} · DT / ${unit}` : `${t('prix_unitaire')} · DT`}

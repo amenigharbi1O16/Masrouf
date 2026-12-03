@@ -21,23 +21,33 @@
  * - Le formulaire `ExpenseForm` pré-rempli avec les anciennes valeurs de la dépense.
  * - Un grand bouton vert 'Enregistrer les modifications'.
  * - Un bouton d'annulation qui quitte l'écran sans impacter la base.
+ * - En bas de page, un bouton rouge corail sur fond rose pâle 'Supprimer cette dépense' déclenchant une confirmation irréversible.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture de l'ID de dépense et redirections vers `/confirmation` ou retour arrière.
+ * - `react` : moteur JSX du composant fonctionnel.
+ * - `react-native` (`Alert`, `Platform`, `Text`, `TouchableOpacity`, `View`) : bouton tactile de suppression et fenêtre de confirmation adaptée web/mobile.
+ * - `@/components/ExpenseForm`, `@/components/Screen`, `@/components/ui` (`EmptyState`, `Eyebrow`).
+ * - `@/constants/theme` (`colors`, `radius`), `@/state/store` (`useStore`), `@/utils/i18n` (`useTranslation`).
  */
 
+// Hooks Expo Router : `useLocalSearchParams` extrait l'identifiant `id` de la dépense ciblée et `useRouter` gère le retour ou la redirection vers `/confirmation`
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Bibliothèque React pour définir le composant d'écran et son arbre JSX
 import React from 'react';
-// Composants natifs pour alertes et boutons tactiles
+// Primitives React Native : `Alert` affiche la boîte native de confirmation de suppression sur iOS/Android, `Platform` distingue le Web (`window.confirm`), et `View`/`TouchableOpacity`/`Text` rendent le bouton rouge 'Supprimer cette dépense'
 import { Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
-// Formulaire modulaire de saisie d'une dépense directe
+// Composant `ExpenseForm` : affiche le formulaire pré-rempli (sélecteur de catégorie, montant DT, date, note) et la bannière de simulation budgétaire
 import { ExpenseForm } from '@/components/ExpenseForm';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran Masrouf : affiche la barre d'en-tête avec flèche retour, le fond crème (#FBFAF6) et le défilement SafeArea
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants UI : `EmptyState` affiche l'écran de secours si la dépense n'existe plus, `Eyebrow` affiche le surtitre gris explicatif
 import { EmptyState, Eyebrow } from '@/components/ui';
-// Constantes de design
+// Constantes de thème : fournit `colors.coral` (#DC7770) pour la bordure/texte du bouton de suppression et `radius.card` (16px) pour son arrondi
 import { colors, radius } from '@/constants/theme';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite : fournit `db.expenses` et les actions `updateExpense` / `deleteExpense`
 import { useStore } from '@/state/store';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation : fournit `t` pour les libellés traduits et `isRTL` pour l'alignement arabe et les messages de suppression
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -63,10 +73,12 @@ export default function EditExpenseScreen() {
   // Recherche de la dépense ciblée dans SQLite
   const expense = db.expenses.find((e) => e.id === id);
 
-  // Sécurité : si la dépense est introuvable
+  // Sécurité : si la dépense est introuvable (ex: déjà supprimée), affiche une carte EmptyState avec bouton retour
   if (!expense) {
     return (
+      // Écran de repli avec titre traduit et flèche retour
       <Screen title={t('modifier_depense_titre')} back>
+        {/* Carte d'état vide signalant que la dépense demandée est introuvable */}
         <EmptyState
           title={t('depense_non_trouvee')}
           actionLabel={t('retour')}
@@ -76,8 +88,14 @@ export default function EditExpenseScreen() {
     );
   }
 
-  // Fonction de suppression de la dépense avec confirmation préalable
+  /**
+   * MISSION DU GESTIONNAIRE handleDelete :
+   * Demander une confirmation explicite avant de supprimer définitivement la dépense de SQLite.
+   * Adapte la boîte de confirmation selon la plateforme (`window.confirm` sur Web, `Alert.alert` sur mobile)
+   * et dans la langue de l'utilisateur (arabe RTL ou français).
+   */
   const handleDelete = () => {
+    // Exécute la suppression effective dans SQLite + store et ferme l'écran d'édition
     const doDelete = () => {
       // Suppression effective de la dépense dans SQLite et le store
       actions.deleteExpense(expense.id);
@@ -85,6 +103,7 @@ export default function EditExpenseScreen() {
       router.back();
     };
 
+    // Sur navigateur Web, `Alert.alert` n'affiche pas de boutons natifs : utilisation de `window.confirm`
     if (Platform.OS === 'web') {
       const msg = isRTL
         ? 'هل أنت متأكد من حذف هذا المصروف؟ لا يمكن التراجع عن هذه العملية.'
@@ -96,7 +115,7 @@ export default function EditExpenseScreen() {
       return;
     }
 
-    // Alerte de confirmation native empêchant toute suppression accidentelle
+    // Sur mobile iOS/Android : alerte de confirmation native empêchant toute suppression accidentelle
     Alert.alert(
       // Titre de l'alerte
       isRTL ? 'تأكيد الحذف' : 'Confirmer la suppression',
@@ -125,7 +144,7 @@ export default function EditExpenseScreen() {
         {t('modification_difference_budget').toUpperCase()}
       </Eyebrow>
 
-      {/* Formulaire pré-rempli pour la dépense directe */}
+      {/* Formulaire pré-rempli : `excludeId` soustrait l'ancien montant lors de la simulation d'impact budgétaire */}
       <ExpenseForm
         initial={expense}
         excludeId={expense.id}
@@ -154,8 +173,9 @@ export default function EditExpenseScreen() {
         }}
       />
 
-      {/* Bouton de suppression définitive de la dépense */}
+      {/* Zone inférieure contenant le bouton destructif de suppression définitive (fond rose pâle #FEE2E2, bordure et texte corail #DC7770) */}
       <View style={{ marginTop: 16, marginBottom: 24 }}>
+        {/* Bouton tactile déclenchant `handleDelete` (alerte de confirmation web ou mobile) */}
         <TouchableOpacity
           onPress={handleDelete}
           style={{
@@ -169,6 +189,7 @@ export default function EditExpenseScreen() {
           }}
           activeOpacity={0.8}
         >
+          {/* Libellé du bouton de suppression adapté en arabe ou en français */}
           <Text style={{ color: colors.coral, fontWeight: '700', fontSize: 14 }}>
             {isRTL ? 'حذف هذا المصروف' : 'Supprimer cette dépense'}
           </Text>

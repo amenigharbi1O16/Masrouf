@@ -3,20 +3,39 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-043
  * COMPOSANT : Chips (Barre Horizontale de Pastilles Filtrantes)
  *
+ * MISSION DU FICHIER :
+ * Fournir un sélecteur horizontal compact sous forme de pastilles cliquables (« chips »),
+ * permettant de choisir une option parmi une liste (filtre de période, de catégorie, de type, etc.).
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Réutilisé sur les écrans de listes, analyses, produits ou calendrier afin d'offrir un filtrage
+ * instantané en un tap, compatible avec le défilement horizontal et la langue arabe (RTL).
+ *
  * RÔLE DU COMPOSANT :
  * Fournit une barre de sélection horizontale à défilement libre (`ScrollView horizontal`)
  * permettant à l'utilisateur de basculer instantanément de filtre ou de catégorie.
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Présente une rangée de pastilles pillules arrondies (hauteur 36px, radius 18px).
- * - État inactif : fond blanc, fine bordure grise, texte vert forêt foncé.
- * - État actif : fond plein vert profond (`colors.green`), bordure verte, texte blanc gras.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ * Présente une rangée horizontale défilable (sans barre de défilement visible) de pastilles pilules
+ * arrondies (hauteur 36px, rayon 18px, espacées de 8px), ordonnées de droite à gauche en arabe :
+ * - État inactif : fond blanc, fine bordure grise (`colors.border`), texte vert forêt foncé (`colors.forest`).
+ * - État actif : fond plein vert vif (`colors.green`), bordure verte, texte blanc semi-gras.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : support JSX du composant fonctionnel.
+ * - `react-native` (`Pressable`, `ScrollView`, `StyleSheet`, `Text`) : barre horizontale défilable,
+ *   pastilles cliquables avec accessibilité `selected`, libellés et styles pilule.
+ * - `@/constants/theme` (`colors`) : couleurs `white`, `border`, `green` et `forest`.
+ * - `@/utils/i18n` (`useTranslation`) : fournit `isRTL` pour inverser l'ordre horizontal des pastilles en arabe.
  */
 
+// Support React pour le rendu JSX
 import React from 'react';
+// Briques React Native : `ScrollView` crée le rail horizontal défilable, `Pressable` rend chaque pastille cliquable, `Text` affiche son libellé, `StyleSheet` définit la forme pilule
 import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
-// Constantes de thème
+// Constantes de thème : fournit les couleurs blanc, bordure grise, vert actif et vert forêt du texte
 import { colors } from '@/constants/theme';
+// Hook de traduction : fournit `isRTL` pour inverser l'ordre des pastilles (`row-reverse`) quand l'application est en arabe
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -42,20 +61,25 @@ interface ChipsProps {
 }
 
 /**
- * Barre de pastilles filtrantes défilables.
+ * Barre de pastilles filtrantes défilables horizontalement.
  */
 export function Chips({ options, value, onChange }: ChipsProps) {
+  // Détection du sens de lecture droite-à-gauche pour ordonner les pastilles en arabe
   const { isRTL } = useTranslation();
 
   return (
+    // Rail horizontal défilable librement sans indicateur visuel de scroll
     <ScrollView
       horizontal
       showsHorizontalScrollIndicator={false}
       contentContainerStyle={{ gap: 8, flexDirection: isRTL ? 'row-reverse' : 'row' }}
     >
+      {/* Génère une pastille tactile pour chaque option */}
       {options.map((o) => {
+        // Indique si cette pastille correspond à la valeur active sélectionnée
         const on = o.value === value;
         return (
+          // Pastille pilule interactive annonçant son état sélectionné aux lecteurs d'écran
           <Pressable
             key={o.value}
             onPress={() => onChange(o.value)}
@@ -63,6 +87,7 @@ export function Chips({ options, value, onChange }: ChipsProps) {
             accessibilityRole="button"
             accessibilityState={{ selected: on }}
           >
+            {/* Libellé de la pastille (vert forêt au repos, blanc lorsque sélectionnée) */}
             <Text style={[styles.text, on && { color: colors.white }]}>
               {o.label}
             </Text>
@@ -73,6 +98,7 @@ export function Chips({ options, value, onChange }: ChipsProps) {
   );
 }
 
+// Feuille de styles des pastilles pilules
 const styles = StyleSheet.create({
   // Conteneur individuel de pastille avec forme pilule
   chip: {

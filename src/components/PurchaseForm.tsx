@@ -3,36 +3,72 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-049
  * COMPOSANT : PurchaseForm (Formulaire Partagé d'Achat de Produit)
  *
- * RÔLE DU COMPOSANT :
+ * MISSION DU FICHIER / RÔLE DU COMPOSANT :
  * Formulaire réutilisé par les écrans "Ajouter un achat" (`nouvel-achat.tsx`) et
  * "Modifier l'achat" (`modifier-achat.tsx`).
  * Gère la sélection du produit, la saisie du prix total en DT, de la quantité, de l'unité,
  * du magasin et de la date, tout en calculant dynamiquement le prix unitaire.
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Affiche la sélection du produit (ou une InfoRow figée si le produit est verrouillé),
- * les champs de saisie Input pour le prix total et la quantité, le sélecteur d'unité,
- * le champ magasin et date, la ligne InfoRow affichant le prix unitaire calculé en temps réel,
- * une note pédagogique et les boutons d'action d'enregistrement et d'annulation.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Évite de dupliquer la logique de création et d'édition d'un achat, valide les montants/dates,
+ * détecte l'absence de budget (selon le rôle parent/utilisateur vs enfant), prévient si la date
+ * sort de la période budgétaire sélectionnée et calcule en direct le prix unitaire pour aider à comparer.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / EFFET VISUEL SUR L'INTERFACE :
+ * - Bannières d'alerte optionnelles : avertissement si aucun budget n'est défini (+ bouton vers `/budget-mois`),
+ *   bannière d'erreur rouge si une saisie est invalide, avertissement si la date est hors période (+ bouton
+ *   d'ajustement en un clic), et avertissement si le catalogue produit est vide (+ bouton vers `/nouveau-produit`).
+ * - Sélection du produit (`SelectField` ou ligne figée `InfoRow` si `lockProduct` est vrai),
+ *   champs `Input` (prix total, quantité, magasin, date), sélecteur d'unité (`SelectField`),
+ *   ligne verte `InfoRow` du prix unitaire calculé, formule pédagogique, conseil et boutons Enregistrer / Annuler.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useRouter`) : navigation vers `/budget-mois` ou `/nouveau-produit` depuis les boutons d'aide.
+ * - `react` (`React`, `useMemo`, `useState`) : états des champs, erreur et date par défaut mémorisée.
+ * - `react-native` (`View`) : regroupement vertical des bannières d'alerte et de leurs boutons d'action.
+ * - `./Cards` (`InfoRow`) : affichage du produit verrouillé et du prix unitaire calculé en vert.
+ * - `./SelectField` (`SelectField`) : listes déroulantes modales pour choisir le produit et l'unité physique.
+ * - `./ui` (`AlertBanner`, `Body`, `Button`, `Hint`, `Input`) : champs, bannières d'alerte, textes et boutons.
+ * - `@/constants/units` (`UNITS`) : catalogue des unités standardisées (`kg`, `g`, `L`, `mL`, `pc`...).
+ * - `@/state/store` (`useStore`) & `@/state/selectors` (`currentBudget`) : base SQLite, utilisateur connecté et budget actif.
+ * - `@/utils/format` (`dt`, `isValidISO`, `todayISO`, `toNum`, `unitPrice`) : conversions numériques, validation de date et calcul/formatage du prix unitaire.
+ * - `@/utils/i18n` (`useTranslation`) : libellés traduits et alignement RTL pour les textes d'aide.
  */
 
+// Hook de navigation Expo Router : redirige l'utilisateur vers `/budget-mois` ou `/nouveau-produit` si prérequis manquant
 import { useRouter } from 'expo-router';
+// React + hooks :
+// - `React` : rendu JSX et fragment `<>...</>`
+// - `useMemo` : mémorise la date d'achat initiale rattachée à la période budgétaire sélectionnée
+// - `useState` : gère les valeurs saisies du formulaire (`productId`, `price`, `quantity`, `unit`, `store`, `date`) et le message `error`
 import React, { useMemo, useState } from 'react';
+// Conteneur React Native utilisé pour empiler verticalement chaque bannière d'alerte avec son bouton d'action rapide
 import { View } from 'react-native';
-// Composant d'information bicolore
+// Composant carte bicolore affichant à l'écran le produit figé (`lockProduct`) et le prix unitaire calculé en vert (`tone="good"`)
 import { InfoRow } from './Cards';
-// Sélecteur déroulant modal
+// Sélecteur déroulant modal affichant à l'écran le choix du produit et le choix de l'unité physique
 import { SelectField } from './SelectField';
-// Composants atomiques d'interface utilisateur
+// Composants UI atomiques Masrouf :
+// - `AlertBanner` : bannières jaune/orange (`warning`) ou rouge (`danger`) pour budget absent, date hors période, catalogue vide ou erreur de validation
+// - `Body` : paragraphe explicatif affichant la formule du prix unitaire
+// - `Button` : boutons d'action (soumettre l'achat, annuler, définir un budget, corriger la date, ajouter un produit)
+// - `Hint` : texte discret invitant à comparer les prix avant d'enregistrer
+// - `Input` : champs de saisie pour prix total, quantité, magasin et date ISO
 import { AlertBanner, Body, Button, Hint, Input } from './ui';
-// Liste des unités physiques standardisées
+// Liste des unités physiques standardisées proposée dans le sélecteur d'unité (L, kg, g, pc, mL...)
 import { UNITS } from '@/constants/units';
-// Magasin d'état global SQLite
+// Magasin d'état global SQLite : fournit `db` (catalogue produits), `me` (profil connecté parent/user/enfant) et `selectedBudget`
 import { useStore } from '@/state/store';
+// Sélecteur retrouvant la période budgétaire courante de l'utilisateur si aucune n'a été sélectionnée manuellement
 import { currentBudget } from '@/state/selectors';
-// Fonctions utilitaires de calcul
+// Fonctions utilitaires :
+// - `dt` : formate le prix unitaire calculé en DT
+// - `isValidISO` : vérifie le format de date `YYYY-MM-DD` à la validation
+// - `todayISO` : obtient la date du jour au format ISO
+// - `toNum` : convertit les chaînes saisies (`price`, `quantity`) en nombres
+// - `unitPrice` : calcule `prix / quantité`
 import { dt, isValidISO, todayISO, toNum, unitPrice } from '@/utils/format';
-// Système d'internationalisation (FR, EN, AR) et détection RTL
+// Système d'internationalisation (FR, EN, AR) : fournit `t` (libellés et erreurs traduits) et `isRTL` (alignement droite/gauche des textes)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -98,9 +134,13 @@ export function PurchaseForm({
   // Traduction multilingue et orientation bidirectionnelle RTL
   const { t, isRTL } = useTranslation();
 
+  // Détection du rôle enfant (`child`) par opposition au compte standard (`user`) ou parent (`parent`)
   const isChildUser = me?.role === 'child' || me?.accountType === 'child';
+  // Période budgétaire active : utilise le budget sélectionné ou, à défaut, celui couvrant aujourd'hui
   const activeBudget = selectedBudget ?? (me ? currentBudget(db, me.id) : null);
-  // Vérification de la présence d'un budget actif ou d'une allocation enfant
+  // Vérifie si un budget ou une enveloppe est disponible :
+  // - Pour un enfant (`isChildUser`), l'enregistrement reste autorisé sans bannière bloquante ;
+  // - Pour un parent / utilisateur standard, exige un budget actif (> 0) ou un solde/allocation positive sur le profil.
   const hasBudget = Boolean(
     (selectedBudget && Number(selectedBudget.total) > 0) ||
     (activeBudget && Number(activeBudget.total) > 0) ||
@@ -112,30 +152,31 @@ export function PurchaseForm({
     ))
   );
 
-  // Produits appartenant à l'utilisateur connecté ou partagés dans le foyer
+  // Filtrage du catalogue : un utilisateur voit ses propres produits, et un enfant accède aussi aux produits du parent ou partagés
   const products = db.products.filter(
     (p) => p.userId === me?.id || (isChildUser && (p.userId === me?.parentId || !p.userId || p.userId === '1'))
   );
 
   // États locaux des champs du formulaire
-  // État local de l'identifiant du produit sélectionné
+  // Identifiant du produit sélectionné dans le sélecteur
   const [productId, setProductId] = useState(initial?.productId ?? '');
+  // Objet produit correspondant à `productId` (sert à afficher son nom ou pré-remplir son unité)
   const product = products.find((p) => p.id === productId);
 
-  // État local de la valeur textuelle du prix saisi
+  // Valeur textuelle du prix total saisi en DT
   const [price, setPrice] = useState(
     initial?.price !== undefined ? String(initial.price) : ''
   );
-  // État local de la quantité saisie (par défaut 1)
+  // Valeur textuelle de la quantité achetée (1 par défaut)
   const [quantity, setQuantity] = useState(
     initial?.quantity !== undefined ? String(initial.quantity) : '1'
   );
-  // État local de l'unité de mesure associée
+  // Unité physique choisie (reprend l'unité initiale, sinon celle du produit)
   const [unit, setUnit] = useState(initial?.unit ?? product?.unit ?? '');
-  // État local du magasin ou de l'enseigne
+  // Nom de l'enseigne ou du magasin saisi
   const [store, setStore] = useState(initial?.store ?? '');
 
-  // Date par défaut rattachée à la période budgétaire sélectionnée
+  // Date par défaut mémorisée : priorité à `initial.date`, sinon aujourd'hui si compris dans `selectedBudget`, sinon le début de la période
   const defaultDate = useMemo(() => {
     if (initial?.date) return initial.date;
     const today = todayISO();
@@ -148,24 +189,25 @@ export function PurchaseForm({
     return today;
   }, [initial?.date, selectedBudget]);
 
-  // État local de la date d'achat
+  // Date de la transaction saisie au format YYYY-MM-DD
   const [date, setDate] = useState(defaultDate);
-  // État local du message d'erreur de validation
+  // Message d'erreur affiché dans l'AlertBanner rouge en haut du formulaire lors d'une saisie invalide
   const [error, setError] = useState('');
 
-  // Détection si la date choisie est en dehors de la période budgétaire sélectionnée
+  // Vrai si la date saisie sort de la fenêtre `[start, end]` du budget sélectionné (déclenche une alerte d'avertissement)
   const isOutsidePeriod = !!selectedBudget && !!date && (date < selectedBudget.start || date > selectedBudget.end);
+  // Date cible proposée par le bouton de correction rapide pour ramener l'achat dans la période budgétaire
   const targetCorrectionDate = selectedBudget
     ? (todayISO() >= selectedBudget.start && todayISO() <= selectedBudget.end ? todayISO() : selectedBudget.start)
     : todayISO();
 
-  // Conversion numérique et calcul dynamique du prix unitaire
+  // Conversions numériques temps réel du prix, de la quantité et calcul du prix unitaire (`null` si invalide)
   const p = toNum(price);
   const q = toNum(quantity);
   const up = Number.isFinite(p) && q > 0 ? unitPrice(p, q) : null;
 
   /**
-   * Action : sélection d'un produit dans la liste déroulante.
+   * Action : sélection d'un produit dans la liste déroulante et pré-remplissage de son unité habituelle.
    */
   const pickProduct = (id: string) => {
     setProductId(id);
@@ -174,7 +216,7 @@ export function PurchaseForm({
   };
 
   /**
-   * Validation et soumission des données saisies.
+   * Validation séquentielle des champs saisis, affichage d'un message d'erreur ciblé ou transmission via `onSubmit`.
    */
   const submit = () => {
     if (!productId) return setError(t('choisir_produit_erreur'));
@@ -194,7 +236,7 @@ export function PurchaseForm({
 
   return (
     <>
-      {/* Alerte bloquante si aucune période n'est sélectionnée ou aucun budget alloué */}
+      {/* Bloc d'avertissement affiché uniquement aux comptes parent/user sans budget actif : propose un raccourci vers `/budget-mois` */}
       {!hasBudget && (
         <View style={{ gap: 8, marginVertical: 6 }}>
           <AlertBanner
@@ -210,7 +252,7 @@ export function PurchaseForm({
         </View>
       )}
 
-      {/* Bannière d'erreur en cas de validation non satisfaite */}
+      {/* Bannière rouge d'erreur affichée dès qu'une validation échoue lors de la soumission */}
       {error ? (
         <AlertBanner
           tone="danger"
@@ -219,7 +261,7 @@ export function PurchaseForm({
         />
       ) : null}
 
-      {/* Sélection ou affichage du produit verrouillé */}
+      {/* Champ Produit : ligne figée en lecture seule (`InfoRow`) si `lockProduct` est vrai, sinon liste déroulante (`SelectField`) */}
       {lockProduct && product ? (
         <InfoRow
           label={t('produit_label')}
@@ -238,7 +280,7 @@ export function PurchaseForm({
         />
       )}
 
-      {/* Champ prix total en dinars tunisiens */}
+      {/* Champ numérique : prix total payé en Dinars Tunisiens (clavier décimal, réinitialise l'erreur à la frappe) */}
       <Input
         label={t('prix_total_dt')}
         value={price}
@@ -250,7 +292,7 @@ export function PurchaseForm({
         placeholder="14.500"
       />
 
-      {/* Champ quantité achetée */}
+      {/* Champ numérique : quantité achetée dans l'unité choisie (clavier décimal) */}
       <Input
         label={t('quantite_label')}
         value={quantity}
@@ -261,7 +303,7 @@ export function PurchaseForm({
         keyboardType="decimal-pad"
       />
 
-      {/* Sélecteur d'unité physique */}
+      {/* Sélecteur modal de l'unité physique (kg, g, L, mL, pc...) */}
       <SelectField
         label={t('unite_label')}
         value={unit}
@@ -269,7 +311,7 @@ export function PurchaseForm({
         onChange={setUnit}
       />
 
-      {/* Champ magasin */}
+      {/* Champ texte : enseigne ou nom du magasin (majuscule automatique à chaque mot) */}
       <Input
         label={t('magasin_label')}
         value={store}
@@ -278,7 +320,7 @@ export function PurchaseForm({
         placeholder="Monoprix"
       />
 
-      {/* Champ date d'achat */}
+      {/* Champ texte : date de l'achat au format ISO YYYY-MM-DD */}
       <Input
         label={t('date_achat_label')}
         value={date}
@@ -290,7 +332,7 @@ export function PurchaseForm({
         keyboardType="numbers-and-punctuation"
       />
 
-      {/* Alerte et action rapide si la date est hors de la période budgétaire sélectionnée */}
+      {/* Bannière d'avertissement + bouton d'ajustement rapide si la date saisie sort de la période budgétaire active */}
       {isOutsidePeriod && selectedBudget ? (
         <View style={{ gap: 6, marginVertical: 4 }}>
           <AlertBanner
@@ -310,7 +352,7 @@ export function PurchaseForm({
         </View>
       ) : null}
 
-      {/* Ligne prix unitaire calculé automatiquement */}
+      {/* Ligne d'information verte (`tone="good"`) affichant le prix unitaire calculé en direct (`—` tant que prix ou quantité est invalide) */}
       <InfoRow
         label={t('prix_unitaire_calcule')}
         value={
@@ -323,17 +365,17 @@ export function PurchaseForm({
         tone="good"
       />
 
-      {/* Formule de calcul pédagogique */}
+      {/* Note pédagogique rappelant la formule du prix unitaire (alignée à droite en mode RTL arabe) */}
       <Body style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('formule_prix_unitaire')}
       </Body>
 
-      {/* Conseil de comparaison */}
+      {/* Conseil discret invitant à comparer les prix entre magasins (aligné selon `isRTL`) */}
       <Hint style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('comparer_avant_sauvegarder')}
       </Hint>
 
-      {/* Alerte si aucun produit n'existe encore dans le catalogue avec action directe */}
+      {/* Alerte affichée si le catalogue est vide : invite à créer d'abord un produit via `/nouveau-produit` */}
       {products.length === 0 ? (
         <View style={{ gap: 8, marginVertical: 6 }}>
           <AlertBanner
@@ -349,14 +391,14 @@ export function PurchaseForm({
         </View>
       ) : null}
 
-      {/* Bouton principal de soumission */}
+      {/* Bouton principal vert d'enregistrement/modification (désactivé tant qu'aucun produit n'existe) */}
       <Button
         label={submitLabel}
         onPress={submit}
         disabled={products.length === 0}
       />
 
-      {/* Bouton d'annulation */}
+      {/* Bouton secondaire permettant d'annuler et fermer le formulaire sans sauvegarder */}
       <Button
         label={t('annuler')}
         variant="secondary"

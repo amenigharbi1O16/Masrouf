@@ -5,9 +5,13 @@
  *
  * MISSION DU FICHIER :
  * Fournir un composant de sélection tactile épuré et ergonomique permettant à l'utilisateur
- * de cocher et décocher les catégories qu'il souhaite suivre.
- * - Sépare nettement les catégories en deux rayons majeurs : 'Produits d'épicerie' et 'Dépenses fixes'.
- * - Gère une interaction tactile fluide avec retour visuel immédiat (texte basculant entre 'Choisir' et '✓ Sélectionné').
+ * de cocher et décocher les catégories actives qu'il souhaite suivre.
+ * - Affiche en haut un bandeau compteur dynamique du nombre de catégories sélectionnées.
+ * - Sépare nettement les catégories actives en deux rayons majeurs : « Produits d'épicerie »
+ *   et « Dépenses fixes » (les catégories enfants sont automatiquement rangées dans Dépenses fixes).
+ * - Gère une interaction tactile fluide avec retour visuel immédiat (coche vectorielle + 'Sélectionné' vs 'Choisir').
+ * - Affiche également la description éventuelle, un badge « Perso » et des boutons Éditer/Supprimer
+ *   pour les catégories personnalisées lorsque les callbacks associés sont fournis.
  * - Prise en charge native complète du sens de lecture droite-à-gauche (RTL) pour l'arabe.
  *
  * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
@@ -15,34 +19,57 @@
  * et dans les paramètres de gestion de profil (`src/app/gerer-categories.tsx`).
  * Il assure une cohérence graphique absolue entre la première découverte et la personnalisation ultérieure.
  *
- * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (POUR L'UTILISATEUR) :
+ * - En haut : un badge vert translucide affichant une case à cocher, le libellé « Catégories sélectionnées : »
+ *   et une pastille sombre contenant le compteur exact `selected.length`.
  * - Deux blocs thématiques avec titres gras en vert forêt : 'Produits d'épicerie' et 'Dépenses fixes'.
- * - Pour chaque catégorie : une rangée spacieuse (hauteur minimale tactile de 46px) contenant
- *   le nom traduit de la catégorie à gauche (ou à droite en arabe) et un bouton textuel interactif vert foncé :
- *   'Choisir' lorsque la catégorie n'est pas cochée, ou '✓ Sélectionné' en gras lorsqu'elle est active.
+ * - Pour chaque catégorie active : une rangée spacieuse (hauteur minimale tactile de 46px) contenant
+ *   l'icône de catégorie, le nom traduit (et sa description optionnelle dessous), un badge bleu « Perso »
+ *   + icônes crayon/corbeille si catégorie personnalisée, et à droite (ou gauche en arabe) le statut interactif
+ *   « Choisir » ou coche vectorielle + « Sélectionné ».
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : construction du composant fonctionnel JSX.
+ * - `react-native` (`Pressable`, `StyleSheet`, `Text`, `View`) : lignes tactiles, boutons d'action, compteur et styles.
+ * - `@expo/vector-icons` (`Ionicons`) : icône compteur, icônes de chaque catégorie, crayon, corbeille et coche `checkmark`.
+ * - `@/constants/theme` (`colors`) : couleurs vert forêt, blanc, gris et gris atténué.
+ * - `@/state/types` (`Category`) : type des objets catégories manipulés.
+ * - `@/utils/i18n` (`useTranslation`) : traduction des titres, compteurs, libellés et noms de catégories + `isRTL`.
+ * - `@/utils/categoryIcons` (`getCategoryIcon`) : résolution de l'icône propre à chaque catégorie.
+ * - `./ui` (`SectionTitle`) : titres de section des deux groupes.
+ * - `@/utils/categoryMatching` (`isChildrenCategory`) : classement des catégories enfants dans le groupe Dépenses fixes.
  */
 
+// Support React pour le composant JSX
 import React from 'react';
+// Briques React Native : `Pressable` rend les lignes et boutons crayon/corbeille cliquables, `View`/`Text`/`StyleSheet` structurent l'affichage
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-// Icônes vectorielles Ionicons pour illustrer chaque catégorie
+// Icônes vectorielles Ionicons : affiche la case à cocher du compteur, l'icône de chaque catégorie, les actions crayon/corbeille et la coche de sélection
 import { Ionicons } from '@expo/vector-icons';
-// Palette de couleurs de Masrouf (vert forêt #102B27)
+// Palette de couleurs de Masrouf : fournit `forest`, `white`, `muted` et `gray`
 import { colors } from '@/constants/theme';
-// Type TypeScript représentant une catégorie
+// Type TypeScript représentant une catégorie (`id`, `name`, `kind`, `active`, `isCustom`, `description`, `color`)
 import type { Category } from '@/state/types';
-// Système de traduction multilingue (FR, AR, EN)
+// Système de traduction multilingue : fournit `t`, `isRTL` et `traduireCategorie` pour afficher les textes dans la langue active
 import { useTranslation } from '@/utils/i18n';
-// Résolveur d'icône représentative par catégorie
+// Résolveur d'icône représentative par catégorie : associe une icône Ionicons à chaque nom/type de catégorie
 import { getCategoryIcon } from '@/utils/categoryIcons';
-// Composant de titre de section réutilisable
+// Composant de titre de section réutilisable : affiche les grands titres « Produits d'épicerie » et « Dépenses fixes »
 import { SectionTitle } from './ui';
+// Utilitaire métier : détecte les catégories enfants pour les regrouper sous « Dépenses fixes » et non « Produits d'épicerie »
 import { isChildrenCategory } from '@/utils/categoryMatching';
 
+/** Propriétés acceptées par le sélecteur de catégories `CategoryPicker`. */
 interface CategoryPickerProps {
+  /** Liste complète des catégories disponibles (seules celles avec `active === true` sont affichées) */
   categories: Category[];
+  /** Tableau des identifiants (`id`) actuellement cochés */
   selected: string[];
+  /** Fonction appelée avec l'`id` de la catégorie lorsqu'on appuie sur sa ligne */
   onToggle: (id: string) => void;
+  /** Callback optionnel déclenché au clic sur l'icône crayon d'une catégorie personnalisée (`isCustom`) */
   onEditCategory?: (category: Category) => void;
+  /** Callback optionnel déclenché au clic sur l'icône corbeille d'une catégorie personnalisée (`isCustom`) */
   onDeleteCategory?: (id: string) => void;
 }
 
@@ -66,7 +93,9 @@ export function CategoryPicker({
   // Fonctions de traduction et sens d'écriture
   const { t, isRTL, traduireCategorie } = useTranslation();
 
-  // Découpage des catégories en deux groupes distincts (Produits vs Dépenses)
+  // Découpage des catégories actives en deux groupes distincts :
+  // 1) Produits d'épicerie (`kind === 'product'` hors catégories enfants)
+  // 2) Dépenses fixes (`kind === 'expense'` ou catégories enfants)
   const groups: [string, Category[]][] = [
     [t('categories_produits'), categories.filter((c) => c.kind === 'product' && !isChildrenCategory(c) && c.active)],
     [t('categories_depenses'), categories.filter((c) => (c.kind === 'expense' || isChildrenCategory(c)) && c.active)],
@@ -155,8 +184,9 @@ export function CategoryPicker({
                     size={20}
                     color={c.color || (on ? colors.forest : colors.muted)}
                   />
-                  {/* Libellé traduit de la catégorie */}
+                  {/* Bloc texte : nom traduit et description optionnelle */}
                   <View style={{ flex: 1 }}>
+                    {/* Nom traduit de la catégorie (gris foncé au repos, vert forêt semi-gras si cochée) */}
                     <Text
                       style={[
                         styles.name,
@@ -166,6 +196,7 @@ export function CategoryPicker({
                     >
                       {labelNom}
                     </Text>
+                    {/* Sous-texte descriptif optionnel affiché uniquement si `c.description` est renseigné */}
                     {c.description ? (
                       <Text
                         style={[
@@ -178,7 +209,7 @@ export function CategoryPicker({
                     ) : null}
                   </View>
 
-                  {/* Badge personnalisée */}
+                  {/* Badge bleu « Perso » identifiant les catégories créées par l'utilisateur */}
                   {c.isCustom && (
                     <View style={styles.customBadge}>
                       <Text style={styles.customBadgeText}>Perso</Text>
@@ -186,7 +217,7 @@ export function CategoryPicker({
                   )}
                 </View>
 
-                {/* Actions d'édition / suppression pour catégories personnalisées */}
+                {/* Boutons d'édition (crayon) et de suppression (corbeille rouge) pour les catégories personnalisées */}
                 {c.isCustom && (onEditCategory || onDeleteCategory) && (
                   <View
                     style={{
@@ -196,6 +227,7 @@ export function CategoryPicker({
                       marginHorizontal: 4,
                     }}
                   >
+                    {/* Bouton crayon vert forêt ouvrant la modification sans cocher/décocher la ligne */}
                     {onEditCategory && (
                       <Pressable
                         onPress={(e) => {
@@ -208,6 +240,7 @@ export function CategoryPicker({
                         <Ionicons name="pencil-outline" size={16} color={colors.forest} />
                       </Pressable>
                     )}
+                    {/* Bouton corbeille rouge supprimant la catégorie sans cocher/décocher la ligne */}
                     {onDeleteCategory && (
                       <Pressable
                         onPress={(e) => {
@@ -333,22 +366,26 @@ const styles = StyleSheet.create({
     color: colors.forest,
     fontWeight: '700',
   },
+  // Texte descriptif secondaire sous le nom de catégorie
   description: {
     fontSize: 12,
     color: colors.gray,
     marginTop: 2,
   },
+  // Badge bleu pâle signalant une catégorie personnalisée
   customBadge: {
     backgroundColor: '#E3F2FD',
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
   },
+  // Texte bleu vif « Perso » à l'intérieur du badge
   customBadgeText: {
     fontSize: 10,
     fontWeight: '700',
     color: '#1565C0',
   },
+  // Petit carré gris clair entourant les icônes d'édition et de suppression
   actionIconBtn: {
     padding: 6,
     borderRadius: 6,

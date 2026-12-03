@@ -14,10 +14,16 @@
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
  * - Masque les en-têtes natifs (`headerShown: false`).
- * - Applique le fond unifié sable chaud (#F5F3ED) lors des transitions entre la fiche produit et son historique.
+ * - Applique le fond #F5F3ED au `Stack` lors des transitions entre la fiche produit et son historique (`Screen` applique `colors.warm` `#FBFAF6`).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`Stack`) : pile de navigation dédiée aux fiches produits (`/produit/[id]`) et à leur journal de tickets (`/produit/historique`).
+ * - `react` (`React`) : moteur de rendu JSX du composant `<Stack>`.
  */
 
+// Pile de navigation Expo Router : gère les transitions empilées entre la fiche produit et son historique de prix
 import { Stack } from 'expo-router';
+// Bibliothèque React nécessaire pour rendre le composant JSX `<Stack>`
 import React from 'react';
 
 /**
@@ -28,7 +34,7 @@ import React from 'react';
  * Encapsule les routes dynamiques `/produit/[id]` et `/produit/historique`.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- * Un conteneur fluide sans bordures parasites avec la couleur de fond du thème (#F5F3ED).
+ * Un conteneur fluide sans bordures parasites avec fond #F5F3ED (avant rendu de `Screen` en #FBFAF6).
  */
 export default function ProductLayout() {
   return (

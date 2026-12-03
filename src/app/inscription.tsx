@@ -28,25 +28,39 @@
  * - Une ligne d'aide rappelant la règle de sécurité (8 caractères minimum).
  * - Un grand bouton vert 'Créer mon compte' avec indicateur de chargement.
  * - Un bouton secondaire clair 'Déjà un compte ? Se connecter' renvoyant vers `/login`.
+ * - Un sélecteur interactif de type de compte ('Compte Personnel' vs 'Compte Famille / Parent') accompagné d'un bandeau explicatif vert ou bleu.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes `person`, `people`, `information-circle` et `person-circle` sur les cartes de choix de profil.
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture du paramètre `?type=personal|family` venu de `/welcome` et redirection vers `/login` ou retour.
+ * - `react` (`useMemo`, `useState`) : gestion des saisies et calcul mémorisé en temps réel de la validité Gmail et des critères de mot de passe.
+ * - `react-native` (`StyleSheet`, `Text`, `TouchableOpacity`, `View`) : rendu des boutons de sélection Personnel/Famille et du bandeau d'information coloré.
+ * - `LanguageSelector`, `Screen` : barre supérieure trilingue et conteneur avec bouton retour vers `/welcome`.
+ * - `AlertBanner`, `Body`, `Button`, `Eyebrow`, `Input`, `SectionTitle` : bannières d'alerte, champs de formulaire sécurisés et boutons d'action.
+ * - `colors`, `useAuth`, `useTranslation`, `@/utils/security` : palette, création locale du compte dans SQLite, i18n RTL et règles strictes Gmail/mot de passe fort.
  */
 
+// Icônes vectorielles Ionicons : affichent les pictogrammes 'person'/'people' sur le sélecteur de type de compte et l'icône du bandeau info
 import { Ionicons } from '@expo/vector-icons';
+// Hooks Expo Router : `useLocalSearchParams` récupère le type pré-choisi depuis `/welcome` (?type=family|personal) et `useRouter` redirige vers `/login` ou `/welcome`
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// React core + hooks : `useState` gère les champs du formulaire, `useMemo` recalcule instantanément la validité Gmail et les règles de mot de passe
 import React, { useMemo, useState } from 'react';
+// Composants React Native : servent à afficher le sélecteur de profil tactile (Personnel vs Famille) et le bandeau d'information associé
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
-// Sélecteur de langue universel interactif (FR, AR, EN)
+// Sélecteur de langue universel interactif (affiche les choix FR / AR / EN en haut de l'écran)
 import { LanguageSelector } from '@/components/LanguageSelector';
-// Conteneur d'écran avec retour arrière vers le login
+// Conteneur d'écran défilable affichant le titre 'Créer un compte' et le bouton retour vers `/welcome`
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques affichés à l'écran : bannière d'alerte rouge (`AlertBanner`), titres (`Eyebrow`, `SectionTitle`), texte (`Body`), champs (`Input`) et boutons (`Button`)
 import { AlertBanner, Body, Button, Eyebrow, Input, SectionTitle } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, vert menthe, gris)
+// Constantes de thème (couleurs vert forêt `#112B28`, gris, etc. utilisées pour les bordures et libellés actifs)
 import { colors } from '@/constants/theme';
-// Hook d'authentification connecté au store SQLite
+// Hook d'authentification connecté au store SQLite (fournit `register()` qui hache le mot de passe et insère le compte en base locale)
 import { useAuth } from '@/utils/auth';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation (`t`) et détection du sens d'écriture RTL (`isRTL`) pour aligner les titres et textes
 import { useTranslation } from '@/utils/i18n';
-// Fonctions de validation de sécurité strictes (Gmail et mot de passe fort)
+// Fonctions de validation stricte : vérifient que l'email est une adresse Gmail valide et que le mot de passe respecte les 4 exigences de solidité
 import {
   getMissingPasswordRequirements,
   isValidGmail,
@@ -68,35 +82,43 @@ import {
 export default function RegistrationScreen() {
   // Hook de navigation Expo Router
   const router = useRouter();
+  // Paramètre optionnel `type` passé depuis la Phase 3 de `/welcome` ('personal' ou 'family')
   const params = useLocalSearchParams<{ type?: string }>();
   // Méthode d'enregistrement de compte fournie par le contexte d'authentification
   const { register } = useAuth();
-  // Fonctions de traduction et sens de lecture
+  // Fonctions de traduction et sens de lecture (LTR / RTL)
   const { t, isRTL } = useTranslation();
 
-  // Type de compte choisi : Personnel par défaut ou Famille selon la sélection de l'accueil
+  // Type de compte choisi : Personnel ('user') par défaut ou Famille ('parent') selon la sélection de l'accueil ou le clic utilisateur
   const [accountType, setAccountType] = useState<'personal' | 'family'>(
     params.type === 'family' ? 'family' : 'personal'
   );
 
-  // États locaux des champs du formulaire
+  // États locaux des 4 champs du formulaire (nom complet, Gmail, mot de passe et confirmation)
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
-  // État local du message d'erreur
+  // État local du message d'erreur affiché dans la bannière rouge `AlertBanner`
   const [error, setError] = useState('');
-  // État local indiquant si le hachage et l'insertion SQL sont en cours
+  // État local indiquant si le hachage et l'insertion SQL sont en cours (active le spinner du bouton)
   const [busy, setBusy] = useState(false);
 
-  // Évaluation en temps réel des règles de sécurité du mot de passe
+  // Évaluation mémorisée en temps réel des règles de sécurité du mot de passe (longueur, majuscule, chiffre, spécial, concordance)
   const c = useMemo(() => passwordChecks(password, confirm), [password, confirm]);
-  // Validation immédiate de l'adresse Gmail
+  // Validation mémorisée en temps réel de l'adresse Gmail (déclenche l'indice d'aide sous le champ Email)
   const emailIsGmail = useMemo(() => isValidGmail(email), [email]);
 
   /**
    * MISSION DE LA FONCTION :
    * Valider rigoureusement les identifiants et enregistrer le nouvel utilisateur dans SQLite.
+   *
+   * RÔLE DANS L'APPLICATION :
+   * Vérifie successivement le nom, le format Gmail, la solidité du mot de passe et sa confirmation avant d'appeler `register()`.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   * En cas d'invalidité ou d'email déjà existant : affiche la bannière d'alerte rouge précise.
+   * En cas de succès : redirige vers `/login` avec bannière verte de confirmation et pré-remplissage de l'email.
    */
   const submit = async () => {
     // Règle 1 : Présence obligatoire du nom complet
@@ -160,8 +182,9 @@ export default function RegistrationScreen() {
         {t('creer_compte')}
       </SectionTitle>
 
-      {/* Sélecteur de Type de Compte Interactif */}
+      {/* Sélecteur de Type de Compte Interactif : deux onglets tactiles côte à côte (Personnel en vert vs Famille en bleu) */}
       <View style={styles.typeSelectorContainer}>
+        {/* Option 1 : Compte Personnel (bordure verte et fond #EAF7F0 lorsqu'il est actif) */}
         <TouchableOpacity
           style={[
             styles.typeOption,
@@ -185,6 +208,7 @@ export default function RegistrationScreen() {
           </Text>
         </TouchableOpacity>
 
+        {/* Option 2 : Compte Famille / Parent (bordure bleue #1565C0 et fond #E3F2FD lorsqu'il est actif) */}
         <TouchableOpacity
           style={[
             styles.typeOption,
@@ -209,7 +233,7 @@ export default function RegistrationScreen() {
         </TouchableOpacity>
       </View>
 
-      {/* Bandeau d'information sur le mode choisi */}
+      {/* Bandeau d'information dynamique expliquant les droits du mode choisi (bleu pour Parent, menthe pour Personnel) */}
       <View
         style={[
           styles.accountNotice,
@@ -245,7 +269,7 @@ export default function RegistrationScreen() {
         <AlertBanner tone="danger" title={t('erreur')} detail={error} />
       ) : null}
 
-      {/* Champ 1 : Nom et prénom de l'utilisateur avec placeholder clair */}
+      {/* Champ 1 : Nom et prénom de l'utilisateur avec capitalisation automatique des mots */}
       <Input
         label={t('nom_complet')}
         value={name}
@@ -257,7 +281,7 @@ export default function RegistrationScreen() {
         placeholder={t('placeholder_nom')}
       />
 
-      {/* Champ 2 : Adresse email de connexion avec format Gmail strict */}
+      {/* Champ 2 : Adresse email de connexion avec validation Gmail en direct (affiche `hint` sous le champ si invalide) */}
       <Input
         label={t('email')}
         value={email}
@@ -274,7 +298,7 @@ export default function RegistrationScreen() {
         }
       />
 
-      {/* Champ 3 : Mot de passe secret avec explication claire du format requis */}
+      {/* Champ 3 : Mot de passe secret masqué avec explication claire du format requis */}
       <Input
         label={t('mot_de_passe')}
         value={password}
@@ -286,7 +310,7 @@ export default function RegistrationScreen() {
         placeholder={t('placeholder_mdp')}
       />
 
-      {/* Champ 4 : Confirmation du mot de passe secret */}
+      {/* Champ 4 : Confirmation masquée du mot de passe secret */}
       <Input
         label={t('confirmer_mot_de_passe')}
         value={confirm}
@@ -298,10 +322,10 @@ export default function RegistrationScreen() {
         placeholder={t('placeholder_confirmer_mdp')}
       />
 
-      {/* Bouton vert forêt : soumission du formulaire et création du compte */}
+      {/* Bouton vert forêt : valide les règles, hache le mot de passe et crée le compte dans SQLite */}
       <Button label={t('creer_compte')} onPress={submit} loading={busy} />
 
-      {/* Bouton secondaire clair : lien vers la page de connexion pour les utilisateurs déjà inscrits */}
+      {/* Bouton secondaire clair : renvoie vers `/login` pour les utilisateurs déjà inscrits */}
       <Button
         label={t('se_connecter')}
         variant="secondary"
@@ -311,12 +335,15 @@ export default function RegistrationScreen() {
   );
 }
 
+// Styles dédiés au sélecteur de type de compte (Personnel vs Famille / Parent) et à son bandeau d'aide
 const styles = StyleSheet.create({
+  // Conteneur horizontal des deux boutons de sélection de profil
   typeSelectorContainer: {
     flexDirection: 'row',
     gap: 10,
     marginVertical: 14,
   },
+  // Carte de choix inactive (fond gris clair neutre)
   typeOption: {
     flex: 1,
     flexDirection: 'row',
@@ -330,14 +357,17 @@ const styles = StyleSheet.create({
     borderColor: '#E2E8F0',
     backgroundColor: '#FAFAFA',
   },
+  // État actif pour le Compte Personnel (vert forêt + fond menthe très clair)
   typeOptionActivePersonal: {
     borderColor: colors.forest,
     backgroundColor: '#EAF7F0',
   },
+  // État actif pour le Compte Famille / Parent (bleu + fond bleu pâle)
   typeOptionActiveFamily: {
     borderColor: '#1565C0',
     backgroundColor: '#E3F2FD',
   },
+  // Libellé des boutons de choix
   typeOptionText: {
     fontSize: 13,
     fontWeight: '600',
@@ -347,6 +377,7 @@ const styles = StyleSheet.create({
     color: colors.forest,
     fontWeight: '700',
   },
+  // Encart d'information affiché sous le sélecteur pour rappeler les droits du type de compte sélectionné
   accountNotice: {
     flexDirection: 'row',
     alignItems: 'center',

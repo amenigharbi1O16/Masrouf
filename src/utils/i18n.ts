@@ -7,21 +7,41 @@
 //   - Arabe (ar) : RTL (droite à gauche), écriture arabe avec réorganisation visuelle.
 //   - Anglais (en) : LTR (gauche à droite), langue internationale.
 //
+// MISSION DU FICHIER :
+//   Fournir le contexte React global (`LanguageProvider`), le hook `useTranslation()`
+//   et les fonctions utilitaires pures (`translate`, `traduireNomCategorie`, `traduireNiveau`)
+//   pour traduire et orienter l'ensemble de l'application de manière synchrone.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Centralise tous les dictionnaires JSON, assure un repli automatique vers le français
+//   si une clé manque, synchronise la langue avec SQLite (`updateLangue`) et `languageStorage.ts`,
+//   et permet à chaque écran/composant de réagir instantanément au changement de langue.
+//
 // ANALOGIE DE LA VIE RÉELLE :
 //   C'est comme un interprète assermenté trilingue présent en permanence :
 //   dès que vous changez de langue sur le tableau de bord ou dans le tiroir de
 //   navigation, l'interprète traduit instantanément chaque panneau, chaque bouton
 //   et chaque notification, tout en réorientant le sens de lecture si nécessaire.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
+// IMPACT SUR L'INTERFACE / IMPACT DANS L'INTERFACE UTILISATEUR :
 //   1. Tous les libellés textuels visibles (titres, boutons, alertes, formulaires)
 //      sont traduits à la volée via la fonction `t('cle')`.
 //   2. Les catégories de dépenses et produits (ex: 'Alimentation') s'affichent
 //      automatiquement en 'Food' ou en 'تغذية'.
 //   3. Le sens de lecture s'adapte avec l'I18nManager pour offrir une ergonomie
 //      droite-à-gauche naturelle aux utilisateurs arabophones.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `react` : `createContext`, `useCallback`, `useContext`, `useEffect`, `useMemo`, `useState`.
+//   - `react-native` : `Alert`, `I18nManager`, `Platform`.
+//   - `expo-secure-store` : importé ici (`SecureStore`), mais la persistance effective passe par `languageStorage.ts`.
+//   - Fichiers JSON locaux : `../i18n/fr.json`, `../i18n/ar.json`, `../i18n/en.json`.
+//   - Modules internes : `@/state/store` (`useStore`), `../db/queries` (`updateLangue`),
+//     `./categoryMatching` (`isChildrenCategory`), `./languageStorage`.
 // ============================================================
 
+// Primitives React pour créer et consommer le contexte global de langue
+// Aide à re-rendre instantanément tous les textes, boutons et menus affichés à l'écran lors d'un changement de langue
 import React, {
   createContext,
   useCallback,
@@ -30,25 +50,36 @@ import React, {
   useMemo,
   useState,
 } from 'react';
+// Modules natifs React Native : `I18nManager` et `Platform` participent à la gestion RTL/LTR
+// (déléguée à `appliquerDirectionLangue` dans `languageStorage.ts` pour inverser la mise en page à l'écran),
+// et `Alert` est importé depuis `react-native` pour d'éventuelles alertes natives liées à la langue
 import { Alert, I18nManager, Platform } from 'react-native';
+// Module Expo de stockage chiffré sur appareil : importé ici en tant que dépendance d'origine,
+// mais dans cette architecture la persistance effective avant connexion (`getLanguePreLogin` / `setLanguePreLogin`)
+// passe par `languageStorage.ts` (qui encapsule `expo-secure-store` sur mobile et `localStorage` sur Web)
 import * as SecureStore from 'expo-secure-store';
 
-// Importation des 3 fichiers de ressources de traduction JSON
+// Importation des 3 fichiers de ressources de traduction JSON (textes affichés sur tous les écrans)
+// Dictionnaire français (langue par défaut et de repli)
 import fr from '../i18n/fr.json';
+// Dictionnaire arabe (affiché avec mise en page droite-à-gauche RTL)
 import ar from '../i18n/ar.json';
+// Dictionnaire anglais (langue internationale)
 import en from '../i18n/en.json';
 
-// Accès au magasin global et requêtes SQLite
+// Accès au magasin global (`me`, `actions.setLanguage`) pour lire et synchroniser la langue du profil connecté à l'écran
 import { useStore } from '@/state/store';
+// Requête SQLite persistant en base locale la langue préférée de l'utilisateur connecté
 import { updateLangue } from '../db/queries';
+// Utilitaire de détection canonique de la catégorie Enfant (FR/EN/AR) afin d'afficher un libellé unifié à l'écran
 import { isChildrenCategory } from './categoryMatching';
 
 // ------------------------------------------------------------
 // TYPES ET DÉFINITIONS DES LANGUES (RÉ-EXPORTÉS DEPUIS languageStorage POUR ÉVITER LE CYCLE)
 // ------------------------------------------------------------
-// Ré-exportation du type officiel de langue
+// Ré-exportation du type officiel de langue et de configuration pour les composants sélecteurs de langue
 export type { Langue, LangueConfig } from './languageStorage';
-// Ré-exportation des constantes et fonctions partagées
+// Ré-exportation des constantes (`LANGUES_DISPONIBLES` affichées dans le sélecteur) et fonctions partagées
 export {
   LANGUES_DISPONIBLES,
   PRE_LOGIN_LANG_KEY,
@@ -58,7 +89,8 @@ export {
   getModuleLangue,
   setModuleLangue,
 } from './languageStorage';
-// Importation locale des éléments nécessaires au fournisseur de traduction
+// Importation locale depuis `languageStorage.ts` des helpers qui gèrent la persistance effective
+// (`expo-secure-store` / `localStorage`), la direction RTL (`I18nManager`) et le cache module synchrone
 import {
   Langue,
   getLanguePreLogin,
@@ -115,6 +147,14 @@ const NOMS_CATEGORIES_LOCALISES: Record<string, Record<Langue, string>> = {
  * MISSION DE LA FONCTION : traduireNomCategorie
  *   Convertit le nom clé d'une catégorie (ex: 'Alimentation') vers le texte localisé
  *   dans la langue courante (ex: 'تغذية' en arabe ou 'Food' en anglais).
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Évite de dupliquer les traductions de catégories dans SQLite tout en gardant
+ *   intactes les catégories personnalisées créées librement par l'utilisateur.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Affiche les titres des cartes de catégories, pastilles de dépenses et sélecteurs
+ *   dans la langue choisie par l'utilisateur.
  */
 export function traduireNomCategorie(nom: string, langue: Langue): string {
   const safeNom = typeof nom === 'string' ? nom : String(nom ?? '');
@@ -129,7 +169,11 @@ export function traduireNomCategorie(nom: string, langue: Langue): string {
 }
 
 /**
- * Traduit un nom de niveau de gamification (Beginner, Saver, Expert) dans la langue active.
+ * MISSION DE LA FONCTION : traduireNiveau
+ *   Traduit un nom de niveau de gamification (Beginner/Débutant, Saver/Économe, Expert) dans la langue active.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Affiche le badge de progression de l'utilisateur dans la bonne langue sur le profil et l'écran défis.
  */
 export function traduireNiveau(niveau: string, langue: Langue): string {
   const n = (niveau || '').toLowerCase();
@@ -150,6 +194,14 @@ export function traduireNiveau(niveau: string, langue: Langue): string {
  *   Recherche la valeur d'une clé textuelle dans le fichier de langue actif, avec
  *   remplacement dynamique de paramètres ({nom}, {montant}, etc.) et repli automatique
  *   sur le français si la clé manque dans la langue active.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Fournit le moteur pur de traduction utilisable aussi bien dans les composants React
+ *   (via `t`) que dans des utilitaires ou services hors arbre React.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Garantit qu'aucun texte affiché à l'écran ne reste vide même si une traduction arabe
+ *   ou anglaise est absente pour une clé donnée.
  */
 export function translate(
   cle: string,
@@ -183,6 +235,9 @@ export function translate(
 // CONTEXTE ET FOURNISSEUR GLOBAL DE LANGUE (REACT CONTEXT)
 // ------------------------------------------------------------
 
+/**
+ * Contrat du contexte React de localisation exposé à toute l'application via `useTranslation()`.
+ */
 export interface LanguageContextType {
   /** Code ISO de la langue actuellement active ('fr', 'ar', 'en') */
   langue: Langue;
@@ -198,6 +253,10 @@ export interface LanguageContextType {
   traduireNiveau: (niveau: string) => string;
 }
 
+/**
+ * Contexte React global portant la langue active et les helpers de traduction.
+ * Mis en cache sur `globalThis` en développement pour survivre au Fast Refresh sans perte d'état.
+ */
 export const LanguageContext: React.Context<LanguageContextType | null> =
   ((globalThis as any).__masrouf_lang_context__ as React.Context<LanguageContextType | null>) ||
   createContext<LanguageContextType | null>(null);
@@ -211,9 +270,20 @@ if (process.env.NODE_ENV !== 'production') {
  *   Enveloppe l'application entière pour garantir qu'un clic sur une langue
  *   bascule DIRECTEMENT et SYNCHRONIQUEMENT tous les écrans, tiroirs, formulaires
  *   et composants sans délai ni besoin de recharger l'application.
+ *
+ * DANS QUOI IL AIDE :
+ *   Initialise la langue depuis le profil connecté ou la persistance locale,
+ *   synchronise les changements vers `languageStorage.ts`, SQLite et le store global,
+ *   et diffuse `t`, `isRTL`, `traduireCategorie` et `traduireNiveau`.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Provoque la mise à jour immédiate de tous les libellés visibles et du drapeau RTL/LTR
+ *   sur l'ensemble des écrans enfants enveloppés par ce provider.
  */
 export function LanguageProvider({ children }: { children: React.ReactNode }) {
+  // Lecture du profil connecté et des actions du store pour synchroniser la langue utilisateur
   const { me, actions } = useStore();
+  // État réactif local de la langue active (priorité au profil connecté, sinon mémoire module)
   const [langue, setLangueState] = useState<Langue>(() => {
     if (me?.langue && (me.langue === 'fr' || me.langue === 'ar' || me.langue === 'en')) {
       return me.langue;
@@ -221,7 +291,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     return getModuleLangue();
   });
 
-  // 1. Initialisation réactive au montage
+  // 1. Initialisation réactive au montage : restaure la langue enregistrée (SQLite ou SecureStore/localStorage)
   useEffect(() => {
     let active = true;
     (async () => {
@@ -303,6 +373,7 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
     [langue, isRTL, changerLangue]
   );
 
+  // Rendu JSX sans balise JSX directe : fournit le contexte `value` à toute la hiérarchie `children`
   return React.createElement(LanguageContext.Provider, { value }, children);
 }
 
@@ -311,6 +382,14 @@ export function LanguageProvider({ children }: { children: React.ReactNode }) {
  *   Hook React personnalisé fournissant tous les outils de traduction et de gestion
  *   de langue à n'importe quel composant de l'application.
  *   Consomme le LanguageContext global pour une synchronisation directe dans 100% de l'application.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Permet à n'importe quel écran ou composant d'accéder en une ligne à `t`, `langue`,
+ *   `isRTL`, `changerLangue`, `traduireCategorie` et `traduireNiveau`, avec repli sûr hors Provider.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Chaque composant appelant `useTranslation()` se re-rend automatiquement dès que
+ *   l'utilisateur change la langue dans le sélecteur ou les paramètres.
  */
 export function useTranslation(): LanguageContextType {
   const ctx = useContext(LanguageContext);

@@ -22,9 +22,11 @@
         "VIBRATE",
         "RECEIVE_BOOT_COMPLETED",
         "CAMERA",
+        "RECORD_AUDIO",
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE"
       ],
+      "softwareKeyboardLayoutMode": "resize",
       "predictiveBackGestureEnabled": false
     },
     "web": {
@@ -59,7 +61,18 @@
       ],
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser"
+      "expo-web-browser",
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Masrouf a besoin d'accéder au microphone pour enregistrer vos transactions à la voix.",
+          "speechRecognitionPermission": "Masrouf utilise la reconnaissance vocale pour transcrire vos phrases en achats ou dépenses.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox",
+            "com.google.android.as"
+          ]
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

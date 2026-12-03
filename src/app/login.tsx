@@ -4,13 +4,13 @@
  * ÉCRAN : ECRAN-AUTH-01 (Écran de Connexion à Masrouf)
  *
  * MISSION DU FICHIER :
- * Permettre aux utilisateurs enregistrés et aux administrateurs de s'authentifier de façon sécurisée :
+ * Permettre à tous les profils (Utilisateur standard, Parent, Enfant) de s'authentifier de façon sécurisée :
  * 1. Propose le sélecteur de langue interactif trilingue (`عربي / FR / ANG`) au sommet.
  * 2. Vérifie la présence des identifiants (email et mot de passe).
  * 3. Hache le mot de passe saisi avec le sel stocké et compare au hachage de la table `users` dans SQLite.
- * 4. Contrôle le statut du compte : rejette la connexion si le compte a été suspendu par l'administrateur.
+ * 4. Authentifie localement via hash SHA-256 (tous les comptes actifs de Masrouf accèdent directement).
  * 5. Si les identifiants sont valides : initialise la session locale et déclenche la redirection automatique
- *    (vers `/admin` pour l'administrateur, `/onboarding` pour un nouveau compte, ou `/(tabs)` pour l'utilisateur normal).
+ *    (vers `/changer-mot-de-passe`, `/onboarding` ou `/(tabs)` selon l'état du compte).
  *
  * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
  * Il est la porte d'entrée sécurisée de Masrouf. Il garantit la protection stricte des données personnelles
@@ -19,29 +19,38 @@
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
  * - Le sélecteur de langue trilingue (`LanguageSelector`) au sommet.
  * - Le surtitre 'MASROUF · GESTION DU BUDGET FAMILIAL'.
- * - Un grand cartouche hero banner vert forêt (#102B27) de 176px avec une feuille vert menthe (#D9F0E4) et un mot d'accueil.
+ * - Un grand cartouche hero banner vert forêt (#112B28) de 176px avec une feuille vert menthe (#D9EEDD) et un mot d'accueil.
  * - Le titre de section 'Se connecter' avec une phrase explicative.
  * - Une bannière d'alerte rouge en cas d'identifiants erronés ou de compte suspendu.
  * - Le champ 'Email' (clavier email optimisé) et le champ 'Mot de passe' (avec masquage des caractères).
  * - Le grand bouton vert 'Se connecter' avec indicateur de chargement (spinner).
  * - Le bouton secondaire clair 'Créer un compte' redirigeant vers `/inscription`.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : bibliothèque d'icônes vectorielles du socle d'authentification.
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : récupération de l'email/statut après inscription et navigation vers `/inscription` ou l'accueil cible.
+ * - `react` (`useState`) : gestion réactive des champs email/mot de passe, de l'erreur et du chargement.
+ * - `react-native` (`Text`, `View`) : mise en forme du hero banner vert forêt `#112B28` et du texte d'accueil blanc.
+ * - `MasroufLogo` & `LanguageSelector` : logo vectoriel menthe dans le bandeau vert et sélecteur trilingue en haut de l'écran.
+ * - `Screen` & UI (`AlertBanner`, `Body`, `Button`, `Eyebrow`, `Input`, `SectionTitle`) : conteneur défilable, bannières vertes/rouges, champs et boutons.
+ * - `colors`, `useAuth`, `homeRouteFor`, `useTranslation`, `isValidLoginEmail` : charte, authentification SHA-256 locale, routage par rôle, i18n RTL et contrôle du format email.
  */
 
-// Icônes vectorielles Ionicons pour les boutons et indicateurs
+// Icônes vectorielles Ionicons disponibles pour les composants d'authentification
 import { Ionicons } from '@expo/vector-icons';
-// Hooks de navigation et paramètres de route d'Expo Router
+// Hooks Expo Router : `useLocalSearchParams` lit `?registered=1&email=...` après inscription, `useRouter` navigue vers `/inscription` ou remplace la route après connexion
 import { useLocalSearchParams, useRouter } from 'expo-router';
-// React core et hook de gestion d'état local
+// React core et hook `useState` pour piloter les saisies, l'alerte rouge et l'indicateur de chargement du bouton
 import React, { useState } from 'react';
-// Composants de base React Native pour le texte et les conteneurs
+// Composants de base React Native : `View` dessine le cartouche hero vert forêt (#112B28) et `Text` affiche le titre blanc de bienvenue
 import { Text, View } from 'react-native';
-// Logo officiel Masrouf vectoriel botanique
+// Logo officiel Masrouf vectoriel botanique (affiché en variante claire `mint` à l'intérieur du cartouche sombre)
 import { MasroufLogo } from '@/components/MasroufLogo';
-// Sélecteur de langue interactif supérieur
+// Sélecteur de langue interactif supérieur (affiche les boutons `عربي / FR / EN` tout en haut de l'écran)
 import { LanguageSelector } from '@/components/LanguageSelector';
-// Conteneur d'écran sans barre supérieure native (mode plain)
+// Conteneur d'écran défilable sans barre supérieure native (`plain`), avec gestion du clavier et fond chaud `#FBFAF6`
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques affichés à l'écran : bannières succès/erreur (`AlertBanner`), surtitre (`Eyebrow`), titre (`SectionTitle`), texte (`Body`), champs (`Input`) et boutons (`Button`)
 import {
   AlertBanner,
   Body,
@@ -50,15 +59,15 @@ import {
   Input,
   SectionTitle,
 } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, vert menthe, blanc)
+// Constantes de thème (couleurs vert forêt `#112B28` pour le hero banner et blanc `#FFFFFF` pour le texte)
 import { colors } from '@/constants/theme';
-// Hook d'authentification sécurisée connecté à SQLite
+// Hook d'authentification sécurisée connecté à SQLite (vérifie email + hash SHA-256 localement hors-ligne)
 import { useAuth } from '@/utils/auth';
-// Détermination de la route d'accueil prioritaire selon le rôle et le statut
+// Détermination de la route d'accueil prioritaire selon le rôle (`user`, `parent`, `child`) et le statut (`mustChangePassword`, `onboarded`)
 import { homeRouteFor } from '@/utils/session';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation (`t`), détection RTL (`isRTL`) et `changerLangue` pour appliquer la langue enregistrée du compte
 import { Langue, useTranslation } from '@/utils/i18n';
-// Validation de format d'email pour la connexion
+// Validation du format d'email autorisé à la connexion (adresse Gmail ou compte local existant)
 import { isValidLoginEmail } from '@/utils/security';
 
 /**
@@ -81,12 +90,12 @@ export default function LoginScreen() {
   // Fonctions de traduction et sens de lecture
   const { t, isRTL, changerLangue } = useTranslation();
 
-  // États locaux des champs de saisie (pré-rempli si retour d'inscription)
+  // États locaux des champs de saisie (email pré-rempli automatiquement si redirection depuis `/inscription`)
   const [email, setEmail] = useState(params.email ?? '');
   const [password, setPassword] = useState('');
-  // État local du message d'erreur
+  // État local du message d'erreur affiché dans la bannière rouge `AlertBanner`
   const [error, setError] = useState('');
-  // État local indiquant si la vérification cryptographique est en cours
+  // État local indiquant si la vérification cryptographique est en cours (affiche le spinner dans le bouton vert)
   const [busy, setBusy] = useState(false);
 
   /**
@@ -208,7 +217,7 @@ export default function LoginScreen() {
         <AlertBanner tone="danger" title={t('erreur')} detail={error} />
       ) : null}
 
-      {/* Champ de saisie pour l'adresse email avec format d'exemple clair */}
+      {/* Champ de saisie pour l'adresse email avec format d'exemple clair (efface l'erreur dès la frappe) */}
       <Input
         label={t('email')}
         value={email}
@@ -220,7 +229,7 @@ export default function LoginScreen() {
         placeholder="name@gmail.com"
       />
 
-      {/* Champ de saisie pour le mot de passe secret expliquant clairement le format attendu */}
+      {/* Champ de saisie masqué pour le mot de passe secret (efface l'erreur dès la frappe) */}
       <Input
         label={t('mot_de_passe')}
         value={password}
@@ -232,10 +241,10 @@ export default function LoginScreen() {
         placeholder={t('placeholder_mdp')}
       />
 
-      {/* Bouton vert forêt : déclenche la tentative de connexion */}
+      {/* Bouton vert forêt : déclenche la tentative de connexion et affiche un spinner tant que `busy` est vrai */}
       <Button label={t('se_connecter')} onPress={submit} loading={busy} />
 
-      {/* Bouton secondaire clair : permet aux nouveaux membres d'ouvrir la page d'inscription */}
+      {/* Bouton secondaire clair : permet aux nouveaux membres d'ouvrir la page d'inscription `/inscription` */}
       <Button
         label={t('creer_compte')}
         variant="secondary"

@@ -21,23 +21,33 @@
  * - Le nom du produit affiché en lecture seule sécurisée.
  * - Un bouton vert 'Comparer le prix et enregistrer' qui transmet les nouvelles valeurs au comparateur.
  * - Un bouton d'annulation qui revient à l'écran précédent sans modifier la base.
+ * - Un bouton rouge corail 'Supprimer cet achat' en bas d'écran avec boîte de confirmation irréversible.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture de l'ID d'achat en URL et navigation vers `/comparer-prix` ou retour arrière.
+ * - `react` (`React`) : rendu JSX de l'écran de modification/suppression d'achat.
+ * - `react-native` (`Alert`, `Platform`, `Text`, `TouchableOpacity`, `View`) : boîte de confirmation de suppression (`Alert.alert` natif vs `window.confirm` Web) et bouton rouge corail.
+ * - Composants internes (`PurchaseForm`, `Screen`, `EmptyState`, `Eyebrow`) : formulaire pré-rempli avec produit verrouillé et état introuvable.
+ * - Constantes, Store & utilitaires (`colors`, `radius`, `useStore`, `useTranslation`) : suppression SQLite (`actions.deletePurchase`), palette corail et traduction FR/AR.
  */
 
+// Hooks Expo Router : `useLocalSearchParams` extrait `id` de l'achat et `useRouter` navigue vers `/comparer-prix` ou revient en arrière
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Importation de `React` pour le rendu JSX de l'écran d'édition d'achat
 import React from 'react';
-// Composants natifs pour alertes et boutons tactiles
+// Primitives React Native : `Alert` et `Platform` gèrent la confirmation de suppression (mobile vs Web) ; `Text`, `TouchableOpacity`, `View` affichent le bouton rouge corail
 import { Alert, Platform, Text, TouchableOpacity, View } from 'react-native';
-// Formulaire modulaire de saisie d'achat de produit
+// Formulaire modulaire affichant les champs pré-remplis de l'achat (produit verrouillé, prix, quantité, unité, magasin, date)
 import { PurchaseForm } from '@/components/PurchaseForm';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : écran vide (`EmptyState`) si l'achat n'existe plus et surtitre majuscule (`Eyebrow`)
 import { EmptyState, Eyebrow } from '@/components/ui';
-// Constantes graphiques du design system
+// Constantes graphiques officielles (`colors.coral` pour le texte/bordure de suppression et `radius.card` pour l'arrondi du bouton)
 import { colors, radius } from '@/constants/theme';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite exposant la liste `db.purchases` et l'action de suppression `actions.deletePurchase`
 import { useStore } from '@/state/store';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (FR/AR) et `isRTL` (alignement et libellés arabes de confirmation/suppression)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -64,15 +74,22 @@ export default function EditPurchaseScreen() {
   // Recherche de l'achat ciblé dans la liste hydratée depuis SQLite
   const purchase = db.purchases.find((p) => p.id === id);
 
-  // Fonction de suppression de l'achat avec confirmation
+  /**
+   * MISSION DE LA FONCTION (`handleDelete`) :
+   * Supprimer définitivement un achat de la base SQLite après confirmation explicite de l'utilisateur.
+   * - Sur navigateur Web (`Platform.OS === 'web'`) : ouvre `window.confirm`.
+   * - Sur mobile (iOS / Android) : ouvre `Alert.alert` avec un bouton destructif rouge.
+   * - Si confirmé : exécute `actions.deletePurchase` (supprime la ligne dans SQLite `purchases` et réajuste le solde) puis revient en arrière.
+   */
   const handleDelete = () => {
     const doDelete = () => {
       // Suppression effective dans SQLite et dans le store
       actions.deletePurchase(purchase!.id);
-      // Retour fluide
+      // Retour fluide vers l'écran précédent (historique ou fiche)
       router.back();
     };
 
+    // Garde Web : `Alert.alert` étant silencieux sur navigateur, on passe par `window.confirm`
     if (Platform.OS === 'web') {
       const msg = isRTL
         ? 'هل أنت متأكد من حذف عملية الشراء هذه؟ لا يمكن التراجع عن هذه العملية.'
@@ -84,18 +101,18 @@ export default function EditPurchaseScreen() {
       return;
     }
 
-    // Alerte de confirmation native
+    // Alerte de confirmation native (iOS / Android) avec choix Annuler / Supprimer
     Alert.alert(
-      // Titre
+      // Titre de la boîte de dialogue selon la langue
       isRTL ? 'تأكيد الحذف' : 'Confirmer la suppression',
-      // Message
+      // Message d'avertissement sur le caractère irréversible
       isRTL
         ? 'هل أنت متأكد من حذف عملية الشراء هذه؟ لا يمكن التراجع عن هذه العملية.'
         : 'Êtes-vous sûr de vouloir supprimer cet achat ? Cette action est irréversible.',
       [
-        // Bouton Annuler
+        // Bouton Annuler (ferme la modale sans toucher à SQLite)
         { text: isRTL ? 'إلغاء' : 'Annuler', style: 'cancel' },
-        // Bouton Supprimer
+        // Bouton Supprimer (style destructif rouge déclenchant `doDelete`)
         {
           text: isRTL ? 'حذف' : 'Supprimer',
           style: 'destructive',
@@ -105,7 +122,7 @@ export default function EditPurchaseScreen() {
     );
   };
 
-  // Sécurité : si l'achat a été supprimé ou est introuvable
+  // Sécurité : si l'achat a été supprimé ou est introuvable dans SQLite, affiche un écran vide avec bouton Retour
   if (!purchase) {
     return (
       <Screen title={t('modifier_achat_titre')} back>
@@ -158,8 +175,9 @@ export default function EditPurchaseScreen() {
         }}
       />
 
-      {/* Bouton de suppression définitive de l'achat */}
+      {/* Bouton de suppression définitive de l'achat (carte rouge pastel #FEE2E2 avec bordure et texte corail) */}
       <View style={{ marginTop: 16, marginBottom: 24 }}>
+        {/* Zone tactile déclenchant la modale de confirmation `handleDelete` */}
         <TouchableOpacity
           onPress={handleDelete}
           style={{
@@ -173,6 +191,7 @@ export default function EditPurchaseScreen() {
           }}
           activeOpacity={0.8}
         >
+          {/* Libellé bilingue (FR/AR) en gras couleur corail */}
           <Text style={{ color: colors.coral, fontWeight: '700', fontSize: 14 }}>
             {isRTL ? 'حذف عملية الشراء هذه' : 'Supprimer cet achat'}
           </Text>

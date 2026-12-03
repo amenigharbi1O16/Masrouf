@@ -6,17 +6,33 @@
 //   à une icône vectorielle Ionicons représentative et évocatrice.
 //   Évite l'utilisation uniforme d'une icône de portefeuille pour tous les postes.
 //
+// MISSION DU FICHIER :
+//   Traduire n'importe quel libellé de catégorie (FR, EN, AR) ou type (`product`/`expense`)
+//   en un identifiant valide de glyphe `Ionicons` via la fonction `getCategoryIcon`.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Centralise la correspondance sémantique mots-clés -> icône afin que tous les
+//   écrans et listes affichent de manière cohérente la même icône pour une catégorie donnée,
+//   y compris pour les catégories créées manuellement par l'utilisateur.
+//
 // ANALOGIE DE LA VIE RÉELLE :
 //   Comme les panneaux de signalisation ou les rayons d'un grand magasin :
 //   le rayon alimentation a une fourchette ou un panier, la station essence une voiture,
 //   la pharmacie une croix de santé, plutôt que de tout étiqueter avec un symbole monétaire abstrait.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
+// IMPACT SUR L'INTERFACE / IMPACT DANS L'INTERFACE UTILISATEUR :
 //   Permet à l'utilisateur de repérer en un clin d'œil ses différentes enveloppes
 //   budgétaires sur le tableau de bord (Alimentation, Transport, Factures)
 //   sans confusion visuelle ni monotonie d'icônes.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `@expo/vector-icons` : jeu d'icônes vectorielles `Ionicons` (`Ionicons.glyphMap`)
+//     affiché dans les cartes et sélecteurs de catégories.
 // ============================================================
 
+// Catalogue d'icônes vectorielles Expo (`Ionicons`) utilisé ici via `keyof typeof Ionicons.glyphMap`
+// Aide à garantir à la compilation que chaque nom d'icône retourné existe réellement et permet
+// d'afficher à l'écran les icônes vectorielles des catégories (restaurant, voiture, facture, santé, etc.)
 import { Ionicons } from '@expo/vector-icons';
 
 /**
@@ -25,7 +41,7 @@ import { Ionicons } from '@expo/vector-icons';
  *   pour représenter visuellement une catégorie donnée, selon son libellé
  *   en français, en anglais ou en arabe, ou selon son type ('product' vs 'expense').
  *
- * RÔLE DANS L'APPLICATION :
+ * RÔLE DANS L'APPLICATION / DANS QUOI ELLE AIDE :
  *   Fournit une icône différenciée et parlante pour les composants :
  *   - `CategoryCard` (tableau de bord)
  *   - `ExpenseCard` (transactions récentes)

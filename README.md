@@ -1,56 +1,21 @@
-# Welcome to your Expo app 👋
+# Masrouf — Application Mobile React Native (Expo 58)
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Application de gestion budgétaire personnelle et familiale **100 % hors-ligne** (Français, Arabe RTL, Anglais — **822 clés**) construite avec **Expo ~58.0.26**, **React Native 0.88.1**, **TypeScript ~6.0.3**, **Expo Router ~58.0.32** et **SQLite (`expo-sqlite ~58.0.18`)**.
 
-## Get started
+## Documentation Technique Complète (`../docs/`)
 
-1. Install dependencies
+- **Point d'entrée & index complet :** [`docs/README.md`](file:///c:/Users/USER/Documents/react-native-project/docs/README.md) · [`docs_explications/README.md`](file:///c:/Users/USER/Documents/react-native-project/docs_explications/README.md) · [`docs/00_INDEX_ET_GUIDE_COMPLET.md`](file:///c:/Users/USER/Documents/react-native-project/docs/00_INDEX_ET_GUIDE_COMPLET.md) · [`ANALYSE_COMPLETE_MASROUF.md`](file:///c:/Users/USER/Documents/react-native-project/ANALYSE_COMPLETE_MASROUF.md)
+- **Guide des 38 bibliothèques, Navigation & Notifications :** [`librairies.md`](file:///c:/Users/USER/Documents/react-native-project/docs/explications/librairies.md) · [`navigation.md`](file:///c:/Users/USER/Documents/react-native-project/docs/explications/navigation.md) · [`notifications.md`](file:///c:/Users/USER/Documents/react-native-project/docs/explications/notifications.md)
+- **Profils documentés (écran, UI & code) :** **Normal User**, **Parent**, **Enfant** ([Comparatif & Conformité](file:///c:/Users/USER/Documents/react-native-project/docs/02C_COMPARAISON_ET_CONFORMITE_PROFILS.md))
+- **31 fichiers composants & Design System :** [`docs/COMPOSANTS/`](file:///c:/Users/USER/Documents/react-native-project/docs/COMPOSANTS/00_INDEX_COMPOSANTS.md) et [`docs/DESIGN/`](file:///c:/Users/USER/Documents/react-native-project/docs/DESIGN/00_INDEX_DESIGN.md)
+- **SQLite (21 tables + 8 vues) & Passerelle :** [`docs/04_BASE_DE_DONNEES_ET_PERSISTANCE/`](file:///c:/Users/USER/Documents/react-native-project/docs/04_BASE_DE_DONNEES_ET_PERSISTANCE/01_SCHEMA_SQLITE_21_TABLES_8_VUES.md)
+- **Exigences pédagogiques & Soutenance orale :** [`docs/06_EXIGENCES_PROFESSEUR_ET_ORAL/`](file:///c:/Users/USER/Documents/react-native-project/docs/06_EXIGENCES_PROFESSEUR_ET_ORAL/01_LES_6_EXIGENCES_DU_PROFESSEUR.md)
+- **Modélisation académique UML :** [`docs/ACADEMIQUE/DOSSIER_ACADEMIQUE_UML_PDF.md`](file:///c:/Users/USER/Documents/react-native-project/docs/ACADEMIQUE/DOSSIER_ACADEMIQUE_UML_PDF.md)
 
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
+## Commandes de Développement
 
 ```bash
-npm run reset-project
+npm install
+npx expo start
+npx tsc --noEmit
 ```
-
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.

@@ -3,53 +3,100 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-051
  * COMPOSANT : SideDrawer (Menu Tiroir Coulissant Universel avec Support RTL)
  *
+ * MISSION DU FICHIER :
+ * Fournir le moteur d'affichage animé du menu latéral coulissant pour les comptes Utilisateur standard,
+ * Enfant et le mode administrateur hérité :
+ * - Animation fluide d'entrée (200 ms) et de sortie (180 ms) avec glissement depuis la gauche en FR/EN
+ *   et depuis la droite en arabe (RTL), sans clignotement lors d'un basculement de langue en direct.
+ * - Adaptation responsive aux petits téléphones (< 360 px de large ou < 750 px de haut) et tablettes.
+ * - Mise en valeur de la page active, pastilles de compteur, sélecteur trilingue et déconnexion.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Consommé par `AppDrawer` (`src/components/AppDrawer.tsx`) qui lui transmet les 7 rubriques
+ * de navigation et le sous-titre de rôle. Il centralise la mécanique de modale, les animations,
+ * la gestion des zones de sécurité (`SafeArea`) et le RTL en un seul composant réutilisable.
+ *
  * RÔLE DU COMPOSANT :
- * Composant de navigation latérale coulissante avec rideau translucide pour les profils Administrateur et Utilisateur :
+ * Composant de navigation latérale coulissante avec rideau translucide pour Utilisateur standard, Enfant et mode hérité :
  * - Animation fluide d'entrée et de sortie (glisse depuis la gauche en FR/EN, depuis la droite en AR).
  * - En-tête avec avatar, nom du profil, badge de rôle et feuille décorative Masrouf.
  * - Liste des options de menu avec icônes IonIcons et état actif mis en valeur.
  * - Pied de menu avec sélecteur de langue trilingue et bouton de déconnexion stylisé.
  * - Adaptabilité totale aux petits et grands écrans avec défilement tactile au curseur.
  *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Un voile semi-transparent vert forêt (`colors.forest` à 25% d'opacité) couvrant tout l'écran (ferme le tiroir au clic).
+ * - Un panneau latéral vert forêt (largeur 80% bornée entre 260 px et 340 px) aux coins intérieurs arrondis (24 px) :
+ *   1. En-tête de marque : nom « Masrouf » (`nom_app`) + logo botanique vert menthe `MasroufLogo`.
+ *   2. Bloc profil : cercle d'avatar menthe avec icône (`sparkles` enfant, `person-circle` utilisateur, `shield-checkmark` admin hérité),
+ *      nom complet du profil et pastille de rôle (« Compte Enfant » ou `subtitle`).
+ *   3. Liste verticale des boutons `items` avec icône Ionicons, libellé adaptatif, pastille numérique éventuelle (`it.badge`)
+ *      et surlignage translucide + liseré vertical vert menthe (4 px) sur la route active.
+ *   4. Pied de tiroir séparé par un filet fin : libellé langue, sélecteur `LanguageSelector` (« عربي / FR / ANG »)
+ *      et bouton de déconnexion rouge corail translucide avec icône `log-out-outline` inversée en RTL.
+ *
  * IMPACT DANS L'INTERFACE UTILISATEUR :
  * Offre un accès rapide à toutes les rubriques de l'application sans encombrer la zone d'affichage principale.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`useEffect`, `useRef`, `useState`) : gestion du montage différé, des références d'animation et de la synchronisation d'ouverture.
+ * - `react-native` (`Animated`, `Modal`, `Platform`, `Pressable`, `ScrollView`, `StyleSheet`, `Text`, `useWindowDimensions`, `View`) :
+ *   fenêtre modale transparente, animations de glissement/fondu, défilement adaptatif et mise en page native/Web.
+ * - `@expo/vector-icons` (`Ionicons`) : icônes de l'avatar, des rubriques du menu et du bouton de déconnexion.
+ * - `expo-router` (`usePathname`, `useRouter`) : détection de la page courante (surlignage actif) et navigation vers l'écran choisi.
+ * - `react-native-safe-area-context` (`useSafeAreaInsets`) : marges sûres haut/bas évitant l'encoche et la barre système.
+ * - `@/components/MasroufLogo` (`MasroufLogo`) : logo botanique SVG en variante vert menthe dans l'en-tête.
+ * - `@/constants/theme` (`colors`) : palette officielle (`forest`, `mint`, `white`).
+ * - `@/utils/auth` (`useAuth`) : données utilisateur connecté (`user`), indicateurs de rôle (`isAdmin`, `isChild`) et `logout`.
+ * - `@/utils/i18n` (`useTranslation`, `LANGUES_DISPONIBLES`) : traductions (`t`), direction (`isRTL`) et langue active (`langue`).
+ * - `./DrawerContext` (`useDrawer`) : état d'ouverture (`visible`) et fermeture (`close`) partagés globalement.
+ * - `./LanguageSelector` (`LanguageSelector`) : sélecteur de langue compact intégré dans le pied du tiroir.
  */
 
 // ============================================================================
 // IMPORTS ET DÉPENDANCES TECHNIQUES DU TIROIR LATÉRAL
 // ============================================================================
 
-// Icônes vectorielles IonIcons pour les rubriques de navigation, avatars et déconnexion
+// Icônes vectorielles Ionicons : affiche l'icône d'avatar du profil, l'icône de chaque rubrique du menu et l'icône de sortie
 import { Ionicons } from '@expo/vector-icons';
-// Logo officiel Masrouf vectoriel botanique
+// Logo officiel Masrouf vectoriel botanique : affiche l'emblème à deux feuilles en variante vert menthe au sommet du tiroir
 import { MasroufLogo } from '@/components/MasroufLogo';
-// Hooks de navigation et détection d'URL active d'Expo Router
+// Hooks de navigation Expo Router : `usePathname` aide à surligner la rubrique active, `useRouter` ouvre l'écran sélectionné
 import { usePathname, useRouter } from 'expo-router';
-// React core, hooks d'effets, références d'animation et état local de montage
+// React et hooks : `useState` diffère le démontage (`mounted`), `useRef` conserve les animations (`x`, `fade`, `wasVisible`), `useEffect` lance les transitions
 import React, { useEffect, useRef, useState } from 'react';
-// Primitifs d'animation, modales plein écran, défilement et détection de plateforme
+// Primitifs visuels et système de React Native utilisés pour construire et animer le tiroir
 import {
+  // Pilote les animations fluides de glissement latéral (`translateX`) et de fondu du voile (`opacity`)
   Animated,
+  // Affiche le tiroir dans une couche superposée plein écran transparente au-dessus de toute l'application
   Modal,
+  // Détecte le Web vs iOS/Android pour désactiver `useNativeDriver` sur Web et activer le défilement CSS à la souris
   Platform,
+  // Rend interactifs le voile d'arrière-plan (fermeture au clic), chaque rubrique du menu et le bouton de déconnexion
   Pressable,
+  // Permet le défilement vertical du contenu avec barre visible sur petits téléphones et à la molette sur Web
   ScrollView,
+  // Compile les styles natifs et fournit `StyleSheet.absoluteFill` et `StyleSheet.hairlineWidth`
   StyleSheet,
+  // Affiche le titre Masrouf, le nom du profil, le badge de rôle, les libellés du menu, les compteurs et la déconnexion
   Text,
+  // Lit dynamiquement `width` et `height` de l'écran pour adapter la largeur (260-340 px) et les espacements compacts
   useWindowDimensions,
+  // Conteneurs flexibles structurant l'en-tête, la carte profil, l'avatar, les badges et le pied de tiroir
   View,
 } from 'react-native';
-// Gestion des zones de sécurité (notch, barre d'accueil iOS/Android)
+// Gestion des zones de sécurité (encoche du haut, barre d'accueil iOS/Android) : ajoute un padding sûr en haut et en bas du ScrollView
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-// Tokens visuels du thème Masrouf : vert forêt, blanc, menthe
+// Tokens visuels du thème Masrouf : fournit `colors.forest` (fond du tiroir/voile), `colors.mint` (accents actifs/logo) et `colors.white` (textes)
 import { colors } from '@/constants/theme';
-// Contexte d'authentification pour accéder au profil utilisateur, rôle et déconnexion
+// Contexte d'authentification : fournit `user` (nom affiché), `isAdmin`/`isChild` (avatar, badge et échelle UI) et `logout` (déconnexion)
 import { useAuth } from '@/utils/auth';
-// Constantes de langues disponibles et hook d'internationalisation bidirectionnel RTL/LTR
+// Internationalisation : `useTranslation` traduit les libellés (`t`), inverse le côté d'ouverture (`isRTL`) et lit `langue` ; `LANGUES_DISPONIBLES` reste disponible pour la configuration multilingue (rendue via LanguageSelector)
 import { LANGUES_DISPONIBLES, useTranslation } from '@/utils/i18n';
-// Contexte d'ouverture et fermeture du tiroir partagé dans l'arbre React
+// Contexte global du tiroir : lit `visible` pour animer l'ouverture/fermeture et appelle `close` lors d'un clic extérieur ou navigation
 import { useDrawer } from './DrawerContext';
-// Sélecteur de langue réutilisable intégré dans le pied du tiroir
+// Sélecteur de langue réutilisable : affiche la ligne « عربي / FR / ANG » en bas du tiroir (`variant="drawer"`)
 import { LanguageSelector } from './LanguageSelector';
 
 // ============================================================================
@@ -72,13 +119,13 @@ export interface DrawerItem {
 
 /**
  * 🎯 COMPOSANT : SideDrawer (`src/components/SideDrawer.tsx`)
- * 📌 Mission : Tiroir de navigation latéral coulissant pour Administrateur et Utilisateur.
- * 👁️ Ce que l'administrateur ou l'utilisateur voit à l'écran :
+ * 📌 Mission : Tiroir de navigation latéral coulissant pour Utilisateur standard, Enfant et mode hérité.
+ * 👁️ Ce que l'utilisateur voit à l'écran :
  *    - Un voile sombre semi-transparent qui assombrit l'arrière-plan de l'application.
  *    - Le volet latéral vert forêt qui glisse avec fluidité depuis le bord (gauche en français/anglais, droite en arabe).
  *    - Le logo "MASROUF" avec une feuille vert menthe au sommet.
- *    - Le profil complet avec avatar dédié (bouclier pour l'administrateur), nom et badge de rôle stylisé.
- *    - Les 8 boutons de menu pour l'administrateur avec icônes distinctes et mise en surbrillance de la page active.
+ *    - Le profil complet avec avatar dédié (étincelles pour l'enfant, profil pour l'utilisateur, bouclier pour le mode élevé), nom et badge de rôle stylisé.
+ *    - Les boutons de menu fournis via `items` (7 rubriques pour Utilisateur/Enfant via `AppDrawer`) avec icônes distinctes et mise en surbrillance de la page active.
  *    - Le sélecteur de langue rapide pour basculer facilement en Arabe (RTL), Français ou Anglais.
  *    - Le bouton de déconnexion clair et sécurisé.
  *    - Défilement fluide au curseur (molette de souris, barre de défilement visible, touch/drag) adapté à toutes les tailles de téléphone.
@@ -87,8 +134,9 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
   // Contexte global pour savoir si le tiroir est ouvert ou fermé, et fonction de fermeture
   const { visible, close } = useDrawer();
 
-  // Données de l'utilisateur connecté, statut administrateur et fonction de déconnexion
+  // Données de l'utilisateur connecté, indicateurs de rôle (`isAdmin`, `isChild`) et fonction de déconnexion
   const { user, logout, isAdmin, isChild } = useAuth();
+  // Booléen consolidé identifiant un compte Enfant (via hook `isChild`, rôle `'child'` ou type de compte `'child'`)
   const isChildUser = isChild || user?.role === 'child' || user?.accountType === 'child';
 
   // Traduction et gestion de l'alignement RTL pour l'arabe
@@ -121,6 +169,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
   const itemGap = !isAdmin
     ? (isShortScreen ? 7 : 9)
     : (isShortScreen || items.length >= 8 ? 6 : 8);
+  // Marge supérieure séparant le bloc profil de la liste de navigation (réduite sur petit écran)
   const menuMarginTop = isShortScreen ? 14 : 20;
 
   // Position hors-champ : à gauche (-drawerW) pour LTR, à droite (+drawerW) pour RTL
@@ -129,7 +178,9 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
   // Variables animées pour la translation horizontale (x) et le fondu sombre (fade)
   const x = useRef(new Animated.Value(hiddenX)).current;
   const fade = useRef(new Animated.Value(0)).current;
+  // État de montage local : garde la modale montée pendant l'animation de sortie avant de la retirer du DOM/arbre natif
   const [mounted, setMounted] = useState(false);
+  // Mémoire de visibilité précédente : distingue l'ouverture initiale d'un changement de `hiddenX` (basculer FR <-> AR) tiroir ouvert
   const wasVisible = useRef(false);
 
   /**
@@ -187,16 +238,17 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
   };
 
   return (
+    // Fenêtre modale transparente superposée plein écran (sans animation native car animée manuellement par `Animated`)
     <Modal transparent visible animationType="none" onRequestClose={close} statusBarTranslucent>
       <View style={StyleSheet.absoluteFill}>
-        {/* Voile sombre d'arrière-plan : un clic dessus referme le tiroir */}
+        {/* Voile sombre d'arrière-plan vert forêt (opacité 0 -> 0.25) : un clic dessus referme le tiroir */}
         <Animated.View
           style={[StyleSheet.absoluteFill, { backgroundColor: colors.forest, opacity: fade }]}
         >
           <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityLabel="Close menu" />
         </Animated.View>
 
-        {/* Panneau coulissant du tiroir */}
+        {/* Panneau coulissant du tiroir : ancré à droite avec coins gauches arrondis en RTL (arabe), ou à gauche avec coins droits arrondis en LTR (FR/EN) */}
         <Animated.View
           style={[
             styles.drawer,
@@ -223,7 +275,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
             },
           ]}
         >
-          {/* Défilement avec barre de défilement visible et déplaçable au curseur (souris, molette, touch) */}
+          {/* Défilement avec barre de défilement visible et déplaçable au curseur (souris, molette, touch) et marges SafeArea haut/bas */}
           <ScrollView
             style={styles.scrollView}
             contentContainerStyle={[
@@ -255,13 +307,14 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                   isShortScreen && { marginTop: 12 },
                 ]}
               >
-                {/* Cadre de l'avatar avec dimension confortable pour l'utilisateur */}
+                {/* Cadre circulaire de l'avatar avec dimension confortable pour l'utilisateur et icône adaptée au rôle */}
                 <View
                   style={[
                     styles.avatarWrapper,
                     isAdmin ? styles.adminAvatarWrapper : styles.userAvatarWrapper,
                   ]}
                 >
+                  {/* Icône d'avatar menthe : bouclier si mode élevé, étincelles si compte enfant, silhouette si utilisateur standard */}
                   <Ionicons
                     name={isAdmin ? 'shield-checkmark' : (isChildUser ? 'sparkles' : 'person-circle')}
                     size={isAdmin ? 24 : 36}
@@ -269,7 +322,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                   />
                 </View>
                 <View style={{ flex: 1, minWidth: 0 }}>
-                  {/* Nom d'utilisateur (police rehaussée à 18px pour l'utilisateur régulier) */}
+                  {/* Nom d'utilisateur (avec repli traduit selon le rôle si absent, police rehaussée à 18px pour l'utilisateur régulier) */}
                   <Text
                     style={[
                       styles.name,
@@ -281,7 +334,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                   >
                     {user?.name || (isAdmin ? t('administrateur') : (isChildUser ? (t('compte_enfant') || 'Compte Enfant') : t('compte_personnel')))}
                   </Text>
-                  {/* Badge de rôle avec typographie et espacement améliorés pour l'utilisateur */}
+                  {/* Badge de rôle aligné à gauche (LTR) ou à droite (RTL) : affiche « Compte Enfant » pour un enfant ou `subtitle` sinon */}
                   <View
                     style={[
                       styles.roleBadge,
@@ -304,7 +357,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                 </View>
               </View>
 
-              {/* Liste de tous les boutons de navigation affichés clairement */}
+              {/* Liste verticale de tous les boutons de navigation avec mise en surbrillance de l'écran courant */}
               <View style={{ gap: itemGap, marginTop: menuMarginTop }}>
                 {items.map((it) => {
                   const on = active(it.href);
@@ -328,14 +381,14 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                       ]}
                       accessibilityRole="button"
                     >
-                      {/* Icône du bouton de menu (24px pour l'utilisateur) */}
+                      {/* Icône de la rubrique : vert menthe plein si active, blanc à 85% d'opacité sinon */}
                       <Ionicons
                         name={it.icon}
                         size={!isAdmin ? (isShortScreen ? 22 : 24) : (isShortScreen ? 20 : 22)}
                         color={on ? colors.mint : colors.white}
                         style={{ opacity: on ? 1 : 0.85 }}
                       />
-                      {/* Libellé du menu : police légèrement augmentée pour lisibilité et clarté optimale */}
+                      {/* Libellé du menu : police adaptative à la largeur d'écran et mise en gras sur la page active */}
                       <Text
                         style={[
                           styles.itemText,
@@ -354,6 +407,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                       >
                         {it.label}
                       </Text>
+                      {/* Pastille numérique optionnelle (ex: compteur de notifications non lues), inversée en menthe/forêt si la ligne est active */}
                       {it.badge !== undefined && it.badge > 0 && (
                         <View style={[styles.countBadge, on && styles.countBadgeActive]}>
                           <Text style={[styles.countBadgeText, on && styles.countBadgeTextActive]}>
@@ -369,7 +423,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
 
             {/* Pied du tiroir : Sélecteur de langue et déconnexion */}
             <View style={[styles.footer, isShortScreen && { marginTop: 14, paddingTop: 8 }]}>
-              {/* Sélecteur rapide de langue (titre 12.5px pour l'utilisateur) */}
+              {/* Titre du sélecteur rapide de langue (12.5px pour l'utilisateur, aligné selon LTR/RTL) */}
               <Text
                 style={[
                   styles.langLabel,
@@ -379,10 +433,10 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
               >
                 {t('langue_label')}
               </Text>
-              {/* Sélecteur de langue avec paramètre spécifique au tiroir utilisateur */}
+              {/* Sélecteur de langue en mode compact « عربي / FR / ANG » adapté au tiroir utilisateur */}
               <LanguageSelector variant="drawer" isUserDrawer={!isAdmin} />
 
-              {/* Bouton de déconnexion stylisé et distinct */}
+              {/* Bouton de déconnexion stylisé en rouge corail translucide : ferme le tiroir puis réinitialise la session */}
               <Pressable
                 onPress={() => {
                   close();
@@ -399,7 +453,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
                 ]}
                 accessibilityRole="button"
               >
-                {/* Icône de déconnexion */}
+                {/* Icône de déconnexion retournée horizontalement (effet miroir) en mode arabe RTL */}
                 <Ionicons
                   name="log-out-outline"
                   size={!isAdmin ? 22 : 20}
@@ -421,7 +475,7 @@ export function SideDrawer({ items, subtitle }: { items: DrawerItem[]; subtitle:
 
 /** Styles graphiques du tiroir, typographie et dimensions */
 const styles = StyleSheet.create({
-  // Panneau principal coulissant vert forêt (#1B4332) occupant toute la hauteur d'écran
+  // Panneau principal coulissant vert forêt (colors.forest = #112B28) occupant toute la hauteur d'écran
   drawer: {
     position: 'absolute',
     top: 0,
@@ -470,7 +524,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  // Cadre d'avatar spécifique administrateur avec bordure dorée/menthe
+  // Cadre d'avatar renforcé (mode administrateur hérité / mise en valeur)
   adminAvatarWrapper: {
     backgroundColor: 'rgba(217, 240, 228, 0.22)',
     borderWidth: 1,
@@ -478,7 +532,7 @@ const styles = StyleSheet.create({
   },
   // Nom de l'utilisateur connecté affiché en blanc bold
   name: { color: colors.white, fontSize: 17, fontWeight: '600' },
-  // Badge rectangulaire stylisé sous le nom indiquant le rôle
+  // Badge rectangulaire stylisé sous le nom indiquant le rôle (Personnel ou Enfant)
   roleBadge: {
     marginTop: 4,
     paddingHorizontal: 8,
@@ -486,7 +540,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: 'rgba(217, 240, 228, 0.12)',
   },
-  // Variante renforcée du badge pour l'administrateur système
+  // Variante renforcée du badge pour le mode élevé (historiquement nommé adminRoleBadge)
   adminRoleBadge: {
     backgroundColor: 'rgba(217, 240, 228, 0.24)',
     borderWidth: StyleSheet.hairlineWidth,
@@ -499,7 +553,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     letterSpacing: 0.5,
   },
-  // Texte blanc renforcé pour le rôle administrateur
+  // Texte blanc renforcé pour le badge élevé (historiquement nommé adminRoleBadgeText)
   adminRoleBadgeText: {
     color: colors.white,
     fontWeight: '700',
@@ -533,14 +587,17 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     borderRadius: 12,
   },
+  // Fond vert menthe plein sur la pastille lorsque l'entrée de menu correspondante est active
   countBadgeActive: {
     backgroundColor: colors.mint,
   },
+  // Chiffre blanc gras affiché dans la pastille numérique
   countBadgeText: {
     color: colors.white,
     fontSize: 11.5,
     fontWeight: '700',
   },
+  // Chiffre vert forêt contrasté sur fond vert menthe lorsque la rubrique est active
   countBadgeTextActive: {
     color: colors.forest,
   },

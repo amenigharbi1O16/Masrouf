@@ -2,7 +2,7 @@
  * FICHIER : src/utils/budgetReevaluation.ts
  * MODULE : Moteur de Réévaluation Automatique des Allocations Budgétaires Mensuelles
  *
- * MISSION DU MODULE :
+ * MISSION DU FICHIER / MISSION DU MODULE :
  * Calcule et réévalue automatiquement les pourcentages d'allocation par défaut pour chaque
  * catégorie au début de chaque mois ou à chaque nouvelle période sélectionnée :
  * 1. Analyse la consommation réelle de chaque catégorie durant le mois précédent pour l'utilisateur spécifique.
@@ -12,10 +12,34 @@
  * 4. Plafond absolu : la somme de toutes les allocations ne dépasse jamais 100 % du budget mensuel.
  * 5. Conservation immuable de l'historique : les périodes précédentes ne sont jamais altérées.
  * 6. Distinction nette entre pourcentages alloués prévus et pourcentages de consommation réelle.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Assiste le système de création et de reconduction de budget mensuel en proposant une
+ *   répartition réaliste basée sur l'historique réel de l'utilisateur et en validant que
+ *   les saisies manuelles de pourcentages ne dépassent jamais 100 %.
+ *
+ * IMPACT SUR L'INTERFACE / CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Pré-remplit les barres, curseurs et champs de pourcentages/montants en DT par catégorie
+ *   dans l'écran de planification budgétaire, affiche les comparatifs avec le mois précédent
+ *   et déclenche les messages d'erreur si la somme des allocations excède 100 %.
+ *
+ * LIBRAIRIES ET MODULES UTILISÉS :
+ *   - `@/state/types` : type `DB` donnant accès aux utilisateurs, catégories, achats, produits et dépenses.
+ *   - `./format` : utilitaires de dates ISO (`getExactMonthBounds`, `prevMonthISO`, `todayISO`).
  */
 
+// Type global de la base locale (`users`, `categories`, `purchases`, `products`, `expenses`, `defaultPercentages`)
+// Aide à calculer les dépenses historiques par catégorie pour alimenter la répartition affichée à l'écran
 import type { DB } from '@/state/types';
+// Utilitaires de dates ISO : `getExactMonthBounds` calcule les bornes exactes [début, fin] du mois utilisé
+// pour filtrer les dépenses ; `prevMonthISO` et `todayISO` sont également importés depuis `./format` comme helpers de dates
 import { getExactMonthBounds, prevMonthISO, todayISO } from './format';
+
+/**
+ * Résultat d'allocation réévaluée pour une catégorie donnée.
+ * Sert directement à afficher à l'écran le pourcentage suggéré, le montant alloué en DT
+ * et le rappel de la dépense du mois précédent pour cette catégorie.
+ */
 
 export interface CategoryAllocationResult {
   categoryId: string;
@@ -28,6 +52,11 @@ export interface CategoryAllocationResult {
   isCustom?: boolean;
 }
 
+/**
+ * Résumé complet d'une réévaluation budgétaire pour une période cible.
+ * Regroupe les bornes temporelles, le budget total, les totaux alloués et la liste
+ * des catégories affichées dans l'interface de révision du budget.
+ */
 export interface ReevaluationSummary {
   periodStart: string;
   periodEnd: string;
@@ -40,7 +69,17 @@ export interface ReevaluationSummary {
 }
 
 /**
- * Calcule les bornes exactes du mois précédent à partir d'une date ISO de début (AAAA-MM-JJ).
+ * MISSION DE LA FONCTION : getPreviousMonthBounds
+ *   Calcule les bornes exactes (`start`, `end`, `monthKey`) du mois civil précédent
+ *   à partir d'une date ISO de début (`AAAA-MM-JJ`).
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Détermine la fenêtre de référence exacte (28/29, 30 ou 31 jours) utilisée pour
+ *   analyser les dépenses passées avant de proposer les nouveaux pourcentages.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Garantit que le comparatif « mois précédent » affiché sur l'écran budgétaire
+ *   correspond exactement à un mois civil complet (ex. 1er au 28/29 février).
  */
 export function getPreviousMonthBounds(dateIso: string): { start: string; end: string; monthKey: string } {
   const { start } = getExactMonthBounds(dateIso);
@@ -60,7 +99,17 @@ export function getPreviousMonthBounds(dateIso: string): { start: string; end: s
 }
 
 /**
- * Calcule la consommation réelle d'un utilisateur par catégorie sur une période donnée.
+ * MISSION DE LA FONCTION : computeUserCategorySpending
+ *   Calcule la consommation réelle d'un utilisateur ventilée par identifiant de catégorie
+ *   sur une période `[start, end]` donnée (en cumulant achats de produits et dépenses directes).
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Fournit les montants réels par catégorie nécessaires au calcul des poids réels
+ *   lors de la réévaluation automatique des enveloppes budgétaires.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Produit les montants `previousMonthSpent` affichés à côté de chaque catégorie pour
+ *   expliquer à l'utilisateur pourquoi un pourcentage d'allocation a été ajusté.
  */
 export function computeUserCategorySpending(
   db: DB,
@@ -100,7 +149,18 @@ export function computeUserCategorySpending(
 }
 
 /**
- * MISSION PRINCIPALE : Réévaluer automatiquement les allocations budgétaires d'un utilisateur.
+ * MISSION DE LA FONCTION : computeAutomatedBudgetAllocations
+ *   Réévalue automatiquement les allocations budgétaires d'un utilisateur pour une nouvelle période
+ *   en combinant toutes ses catégories actives, sa consommation du mois précédent (ou les
+ *   pourcentages par défaut s'il n'y a aucune dépense antérieure) et une normalisation à 100 %.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Évite à l'utilisateur de reconfigurer manuellement chaque enveloppe chaque mois tout en
+ *   garantissant que la dernière catégorie absorbe les arrondis pour atteindre 100 % et `totalBudget`.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Génère la liste `allocations` affichée dans les écrans de paramétrage budgétaire (pourcentages
+ *   pré-remplis, montants en DT calculés au millime près et totaux récapitulatifs).
  *
  * @param db Instantané de la base de données
  * @param userId Identifiant de l'utilisateur ou profil (Parent, Enfant, Normal)
@@ -241,7 +301,16 @@ export function computeAutomatedBudgetAllocations(
 }
 
 /**
- * Valide qu'un dictionnaire d'allocations par catégorie ne dépasse pas 100% du budget.
+ * MISSION DE LA FONCTION : validateAllocationsCap
+ *   Contrôle l'invariant mathématique bloquant toute répartition dont la somme dépasse 100 %,
+ *   garantissant que les enveloppes catégories restent cohérentes avec le budget total alloué.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Valide avant enregistrement les pourcentages modifiés manuellement par l'utilisateur.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT SUR L'INTERFACE :
+ *   Retourne `valid`, le total arrondi (`totalPercent`) et l'excédent éventuel (`excess`) en %
+ *   pour afficher un indicateur de total ou une alerte bloquante dans le formulaire d'allocation.
  */
 export function validateAllocationsCap(
   percentages: Record<string, number>

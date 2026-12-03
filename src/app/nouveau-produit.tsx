@@ -22,35 +22,43 @@
  * - Texte d'aide listant les catégories disponibles.
  * - Bouton primaire vert sombre 'Enregistrer le produit et l'achat'.
  * - Bouton secondaire vert menthe 'Annuler'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useRouter`) : redirection vers la fiche créée (`/produit/[id]`), vers `/budget-mois` ou retour arrière.
+ * - `react` (`useEffect`, `useMemo`, `useState`) : gestion des 9 champs du formulaire et synchronisation automatique de la catégorie sélectionnée.
+ * - `react-native` (`Image`, `Pressable`, `StyleSheet`, `Text`, `View`) : carte photo interactive avec miniature 50x50px et mise en page stylée.
+ * - `@expo/vector-icons` (`Ionicons`) : icône appareil photo `camera-outline` vert forêt dans la carte photo.
+ * - Composants internes (`Screen`, `SelectField`, `PhotoSourceModal`, `AlertBanner`, `Button`, `Eyebrow`, `Input`) : sélecteurs de catégorie/unité, modale caméra/galerie et bannières d'alerte.
+ * - Constantes, Store & utilitaires (`colors`, `radius`, `UNITS`, `useStore`, `format`, `photos`, `i18n`) : sauvegarde SQLite (`addProduct`, `addPurchase`), validation ISO/DT et capture photo.
  */
 
-// Outils de navigation Expo Router
+// Hook `useRouter` d'Expo Router : permet de rediriger vers la fiche `/produit/[id]` après création ou d'ouvrir `/budget-mois` si aucun budget n'est actif
 import { useRouter } from 'expo-router';
-// Hooks d'état React
+// `React`, `useEffect` (synchronisation de `categoryId`), `useMemo` (filtrage des catégories produits et date par défaut) et `useState` (états des 9 champs)
 import React, { useEffect, useMemo, useState } from 'react';
-// Composants visuels et interactifs React Native
+// Primitives React Native : `Image` (miniature 50x50px de la photo), `Pressable` (carte tactile photo), `Text`, `View` et `StyleSheet`
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
-// Icônes vectorielles Ionicons
+// Icônes vectorielles Ionicons : affiche l'icône appareil photo (`camera-outline`, 18px, vert forêt) sur le bouton d'ajout de photo
 import { Ionicons } from '@expo/vector-icons';
-// Conteneur d'écran avec marges de sécurité et défilement
+// Conteneur d'écran affichant la barre supérieure (menu/titre/profil) et la zone défilante sécurisée
 import { Screen } from '@/components/Screen';
-// Sélecteur déroulant modal personnalisé
+// Sélecteur déroulant modal affichant à l'écran les listes de catégories de produits et d'unités physiques
 import { SelectField } from '@/components/SelectField';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : bannières colorées (warning si pas de budget/date hors période, danger si erreur), boutons vert/menthe, surtitre et champs de saisie
 import { AlertBanner, Button, Eyebrow, Input } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, menthe, blanc, bordures et arrondis)
+// Constantes graphiques officielles (`colors.forest`, `colors.white`, `colors.muted`, `colors.border`, `radius.control`) stylisant le titre et la carte photo
 import { colors, radius } from '@/constants/theme';
-// Liste des unités physiques standardisées (L, kg, g, unité, etc.)
+// Catalogue des unités physiques standardisées (`UNITS` : L, kg, g, unité, etc.) alimentant le sélecteur d'unité
 import { UNITS } from '@/constants/units';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite fournissant `db.categories`, le profil `me`, `selectedBudget` et les insertions `actions.addProduct` / `actions.addPurchase`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul de montants et dates
+// Fonctions utilitaires : formatage de date locale (`fmtDateLocale`), validation ISO (`isValidISO`), montant (`money`), date du jour et conversion numérique (`toNum`)
 import { fmtDateLocale, isValidISO, money, todayISO, toNum } from '@/utils/format';
-// Utilitaire d'accès à la caméra et à la galerie photo native
+// Fonctions d'accès aux permissions et capture média natives : galerie (`pickPhotoFromGallery`) et appareil photo (`takePhotoWithCamera`)
 import { pickPhotoFromGallery, takePhotoWithCamera } from '@/utils/photos';
-// Modal de choix de la source de photo (Caméra vs Galerie)
+// Feuille modale affichant à l'écran les choix « Prendre une photo », « Choisir dans la galerie » ou « Supprimer »
 import { PhotoSourceModal } from '@/components/PhotoSourceModal';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (FR/AR), `isRTL` (inversion droite-gauche), `langue` et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -142,6 +150,7 @@ export default function AddProductScreen() {
 
   // Détection si la date choisie est en dehors de la période budgétaire sélectionnée
   const isOutsidePeriod = !!selectedBudget && !!date && (date < selectedBudget.start || date > selectedBudget.end);
+  // Date cible proposée par le bouton d'ajustement rapide (aujourd'hui si compris dans la période, sinon le 1er jour de la période)
   const targetCorrectionDate = selectedBudget
     ? (todayISO() >= selectedBudget.start && todayISO() <= selectedBudget.end ? todayISO() : selectedBudget.start)
     : todayISO();

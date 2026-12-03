@@ -6,16 +6,40 @@
  * MISSION DU FICHIER :
  * Être le centre névralgique de gestion financière du foyer :
  * 1. En-tête : Message de bienvenue, nom du parent, nom de famille et notifications.
- * 2. Synthèse Financière : Réserve familiale disponible, fonds totaux, fonds alloués, dépenses globales.
- * 3. Vue des Enfants : Soldes disponibles, montants alloués, accès rapide aux profils.
- * 4. Actions Rapides : Ajouter un enfant, Donner de l'argent, Gérer le budget, Voir les demandes.
- * 5. Demandes d'argent en attente : Approbation et rejet instantanés avec mise à jour du solde dans SQLite.
- * 6. Activités récentes et répartition des dépenses du foyer.
+ * 2. Synthèse Financière : Enveloppe mensuelle dédiée aux enfants (budget catégorie, déjà alloué, disponible).
+ * 3. Vue des Enfants : Soldes disponibles, accès rapide aux profils et versements.
+ * 4. Actions Rapides : Ajouter un enfant, Mes Enfants, Budgets, Historique.
+ * 5. Activités récentes : 4 dernières allocations versées aux enfants du foyer.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Offre au Parent une vue synthétique instantanée de la santé de son enveloppe « Enfant »
+ * ce mois-ci et des raccourcis directs vers la gestion des comptes enfants, le suivi
+ * budgétaire analytique et l'historique familial.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Barre d'en-tête personnalisée : bouton menu tiroir (hamburger), accueil « Bonjour, [Prénom] 👋 »,
+ *   nom du foyer et bouton cloche avec pastille rouge si des notifications ne sont pas lues.
+ * - Grande carte vert forêt « ENVELOPPE ENFANTS · BUDGET DU MOIS » affichant le solde disponible
+ *   pour les enfants, un bouton « Gérer budget » et 3 compteurs (Budget catégorie, Déjà alloué, Enfants).
+ * - Rangée de 4 tuiles d'actions rapides pastel (Ajouter Enfant, Mes Enfants, Budgets, Historique).
+ * - Aperçu « Mes Enfants (N) » : carte d'invitation si vide, sinon liste des fiches enfants avec solde.
+ * - Section « Activité Récente » : jusqu'à 4 dernières allocations avec icône flèche vers le haut et montant.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes du menu, cloche, tuiles rapides, avatars et activités.
+ * - `expo-router` (`useRouter`) : navigation vers notifications, enfants, budgets et historique.
+ * - `react` / `react-native` (`ScrollView`, `StyleSheet`, `Text`, `TouchableOpacity`, `View`) : interface défilable.
+ * - `@/components/DrawerContext`, `@/components/Screen`, `@/components/ui` : tiroir latéral, gabarit et titres.
+ * - `@/constants/theme`, `@/state/store`, `@/utils/format`, `@/utils/i18n`, `@/utils/categoryMatching`.
  */
 
+// Icônes vectorielles Ionicons (menu, cloche, graphique, utilisateurs, cadeau, horloge, flèche)
 import { Ionicons } from '@expo/vector-icons';
+// Hook de navigation Expo Router pour rediriger vers `/notifications` et les sous-écrans `/(admin)/...`
 import { useRouter } from 'expo-router';
+// Bibliothèque React utilisée pour le rendu JSX et les calculs mémorisés `React.useMemo`
 import React from 'react';
+// Primitives UI React Native : défilement vertical, styles, libellés, boutons tactiles et conteneurs
 import {
   ScrollView,
   StyleSheet,
@@ -23,45 +47,76 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Contexte global du menu tiroir latéral fournissant `open()` pour le bouton menu hamburger
 import { useDrawer } from '@/components/DrawerContext';
+// Gabarit d'écran Masrouf en mode `plain` (masque la barre AppHeader standard au profit de l'en-tête familial sur mesure)
 import { Screen } from '@/components/Screen';
+// Briques typographiques : `SectionTitle` pour les titres de section en vert forêt (`Eyebrow` importé du module UI)
 import { Eyebrow, SectionTitle } from '@/components/ui';
+// Palette officielle (`forest`, `mint`, `white`, `gray`) et rayons (`radius`)
 import { colors, radius } from '@/constants/theme';
+// Store applicatif exposant la base SQLite locale (`db`), le profil connecté (`me`) et le compteur `unreadNotificationsCount`
 import { useStore } from '@/state/store';
+// Formateur monétaire `formatTND` (3 décimales DT) et `todayISO` (date du jour YYYY-MM-DD pour trouver le budget actif)
 import { formatTND, todayISO } from '@/utils/format';
+// Hook i18n fournissant `t()` (titre d'écran traduit) et `isRTL` (inversion de direction en arabe)
 import { useTranslation } from '@/utils/i18n';
+// Utilitaires d'harmonisation de la catégorie canonique « Enfant » (`children`) sans doublon de casse/langue
 import {
   isChildrenCategory,
   findEnfantCategory,
   CANONICAL_ENFANT_ID,
 } from '@/utils/categoryMatching';
 
+/**
+ * MISSION DU COMPOSANT : FamilyDashboard
+ *   Écran secondaire de synthèse familiale réservé au profil Parent (non lié directement dans
+ *   `AdminDrawer`, mais accessible en navigation directe sur `/(admin)/dashboard`).
+ *
+ * CE QU'IL AFFICHE :
+ *   - En-tête familial avec bouton menu tiroir et badge de notifications non lues.
+ *   - Enveloppe restante dédiée à la catégorie canonique « Enfant » ce mois-ci.
+ *   - Raccourcis vers `/(admin)/enfants`, `/(admin)/budget-analyses`, `/(admin)/historique`
+ *     et `/(admin)/confidentialite`.
+ */
 export default function FamilyDashboard() {
+  // Routeur Expo pour ouvrir les notifications ou les sous-écrans d'administration familiale
   const router = useRouter();
+  // Action d'ouverture du tiroir latéral (`AdminDrawer`) depuis le bouton menu en haut à gauche/droite
   const { open } = useDrawer();
+  // Données synchronisées SQLite (`db`), profil Parent (`me`) et nombre de notifications non lues (pastille rouge)
   const { db, me, unreadNotificationsCount } = useStore();
+  // Fonctions d'internationalisation et détection RTL pour l'arabe
   const { t, isRTL } = useTranslation();
 
-  // Calcul dynamique de l'enveloppe budgétaire catégorie « Enfants » pour le parent
+  // Calcul dynamique de la période mensuelle courante pour borner budgets et dépenses du mois en cours
   const now = new Date();
+  // Clé du mois courant au format `AAAA-MM`
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  // Premier jour ISO du mois courant
   const startOfMonth = `${currentMonthKey}-01`;
+  // Nombre de jours exacts du mois courant (gère 28/29/30/31)
   const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
+  // Dernier jour ISO du mois courant
   const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
+  // Recherche de la catégorie canonique « Enfant » dans le référentiel des catégories
   const catEnfant = findEnfantCategory(db.categories);
+  // Identifiant retenu pour la catégorie Enfant (ou repli sur l'identifiant canonique `'children'`)
   const catEnfantId = catEnfant?.id || CANONICAL_ENFANT_ID;
 
+  // Sélection du budget actif du Parent : priorité au mois courant, puis période incluant aujourd'hui, puis tout budget existant
   const activeBudget =
     db.budgets.find((b) => b.userId === me?.id && b.start.slice(0, 7) === currentMonthKey) ||
     db.budgets.find((b) => b.userId === me?.id && b.start <= todayISO() && b.end >= todayISO()) ||
     db.budgets.find((b) => b.userId === me?.id);
 
+  // Enregistrement complémentaire du budget familial du mois courant (si renseigné)
   const familyBudget = db.familyBudgets?.find(
     (b) => b.parentId === me?.id && (b.month === currentMonthKey || b.start === startOfMonth)
   );
 
-  // Somme des allocations réservées à la catégorie Enfant
+  // Somme mémorisée des enveloppes allouées à la catégorie Enfant (cumule toutes variantes reconnues)
   const catEnfantBudget = React.useMemo(() => {
     let sum = 0;
     const allocs = activeBudget?.allocations || familyBudget?.allocations || {};
@@ -73,7 +128,7 @@ export default function FamilyDashboard() {
     return sum;
   }, [activeBudget, familyBudget, catEnfantId, db.categories]);
 
-  // Dépenses actuelles dans la catégorie Enfant ce mois-ci
+  // Somme mémorisée des dépenses/allocations enregistrées par le Parent dans la catégorie Enfant ce mois-ci
   const currentEnfantSpent = React.useMemo(() => {
     return db.expenses
       .filter(
@@ -88,17 +143,18 @@ export default function FamilyDashboard() {
       .reduce((sum, e) => sum + e.amount, 0);
   }, [db.expenses, me?.id, catEnfantId, db.categories, startOfMonth, endOfMonth]);
 
+  // Solde restant allouable aux enfants ce mois-ci (borné à 0 minimum)
   const remainingEnfantBudget = Math.max(0, catEnfantBudget - currentEnfantSpent);
 
-  // Liste des enfants rattachés au parent
+  // Liste des comptes enfants rattachés au foyer du Parent connecté
   const childrenList = db.users.filter(
     (u) => u.role === 'child' && (u.parentId === me?.id || u.familyId === me?.familyId)
   );
 
-  // Historique des allocations
+  // Historique complet des allocations émises par le Parent connecté (utilisé dans la section Activité Récente)
   const myAllocations = db.allocations.filter((a) => a.parentId === me?.id);
 
-  // Calcul des dépenses totales de la famille sans double comptage des virements d'argent de poche
+  // Calcul mémorisé des dépenses totales mensuelles du Parent (dépenses directes + achats) sans double comptage des soldes enfants
   const totalFamilyExpenses = React.useMemo(() => {
     const parentExp = db.expenses
       .filter((e) => e.userId === me?.id && e.date >= startOfMonth && e.date <= endOfMonth)
@@ -110,18 +166,21 @@ export default function FamilyDashboard() {
   }, [db.expenses, db.purchases, me?.id, startOfMonth, endOfMonth]);
 
   return (
+    // Gabarit d'écran en mode `plain` pour afficher l'en-tête familial personnalisé ci-dessous
     <Screen plain title={t('espace_familial')}>
+      {/* Conteneur principal à défilement vertical */}
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
       >
-        {/* EN-TÊTE FAMILIAL */}
+        {/* EN-TÊTE FAMILIAL : bouton menu tiroir + salutation personnalisée + cloche de notifications */}
         <View
           style={[
             styles.headerRow,
             { flexDirection: isRTL ? 'row-reverse' : 'row' },
           ]}
         >
+          {/* Bouton circulaire blanc ouvrant le menu tiroir latéral d'administration */}
           <TouchableOpacity
             style={styles.menuIconBtn}
             onPress={open}
@@ -130,6 +189,7 @@ export default function FamilyDashboard() {
             <Ionicons name="menu" size={24} color={colors.forest} />
           </TouchableOpacity>
 
+          {/* Bloc central : prénom du parent connecté et nom du foyer familial */}
           <View style={{ flex: 1, marginHorizontal: 10 }}>
             <Text
               style={[styles.headerGreeting, { textAlign: isRTL ? 'right' : 'left' }]}
@@ -143,32 +203,35 @@ export default function FamilyDashboard() {
             </Text>
           </View>
 
+          {/* Bouton cloche redirigeant vers `/notifications` avec pastille rouge si non-lues > 0 */}
           <TouchableOpacity
             style={styles.notifBtn}
             onPress={() => router.push('/notifications')}
             activeOpacity={0.7}
           >
             <Ionicons name="notifications-outline" size={22} color={colors.forest} />
+            {/* Point rouge indicateur de notifications non lues */}
             {unreadNotificationsCount > 0 && <View style={styles.notifBadgeDot} />}
           </TouchableOpacity>
         </View>
 
-        {/* CARTE DE SYNTHÈSE : ENVELOPPE ENFANTS DU BUDGET FAMILIAL */}
+        {/* CARTE HÉRO VERT FORÊT : SYNTHÈSE DE L'ENVELOPPE ENFANTS DU BUDGET FAMILIAL */}
         <View style={styles.fundCard}>
+          {/* Ligne supérieure : badge titre à gauche et bouton d'accès rapide « Gérer budget » à droite */}
           <View
             style={[
               styles.fundCardHeader,
               { flexDirection: isRTL ? 'row-reverse' : 'row' },
             ]}
           >
-            {/* Badge de l'enveloppe Enfants */}
+            {/* Badge translucide de l'enveloppe Enfants */}
             <View style={styles.fundBadge}>
               <Ionicons name="people-outline" size={15} color={colors.mint} />
               <Text style={styles.fundBadgeText}>
                 {isRTL ? 'ميزانية فئة الأطفال · الشهر' : 'ENVELOPPE ENFANTS · BUDGET DU MOIS'}
               </Text>
             </View>
-            {/* Bouton de gestion du budget vers budget-analyses */}
+            {/* Bouton pilule vert foncé redirigeant vers l'écran Budgets & Analyses */}
             <TouchableOpacity
               style={styles.addFundsBtn}
               onPress={() => router.push('/(admin)/budget-analyses')}
@@ -181,11 +244,13 @@ export default function FamilyDashboard() {
             </TouchableOpacity>
           </View>
 
+          {/* Grand chiffre blanc : montant encore disponible à allouer aux enfants ce mois-ci */}
           <Text
             style={[styles.fundBalanceNumber, { textAlign: isRTL ? 'right' : 'left' }]}
           >
             {formatTND(remainingEnfantBudget)}
           </Text>
+          {/* Sous-titre explicatif du montant affiché */}
           <Text
             style={[styles.fundBalanceLabel, { textAlign: isRTL ? 'right' : 'left' }]}
           >
@@ -194,9 +259,12 @@ export default function FamilyDashboard() {
               : 'Disponible ce mois pour les allocations enfants'}
           </Text>
 
+          {/* Ligne séparatrice translucide */}
           <View style={styles.fundStatsDivider} />
 
+          {/* Bandeau bas en 3 colonnes : Budget catégorie, Déjà alloué, Nombre d'enfants */}
           <View style={styles.fundStatsRow}>
+            {/* Colonne 1 : Enveloppe budgétaire prévue pour la catégorie Enfant */}
             <View style={styles.fundStatItem}>
               <Text style={styles.fundStatVal}>
                 {formatTND(catEnfantBudget)}
@@ -206,6 +274,7 @@ export default function FamilyDashboard() {
               </Text>
             </View>
             <View style={styles.fundStatSep} />
+            {/* Colonne 2 : Montant déjà transféré ou dépensé dans la catégorie Enfant */}
             <View style={styles.fundStatItem}>
               <Text style={styles.fundStatVal}>
                 {formatTND(currentEnfantSpent)}
@@ -215,6 +284,7 @@ export default function FamilyDashboard() {
               </Text>
             </View>
             <View style={styles.fundStatSep} />
+            {/* Colonne 3 : Effectif total des comptes enfants rattachés au foyer */}
             <View style={styles.fundStatItem}>
               <Text style={styles.fundStatVal}>
                 {childrenList.length}
@@ -226,8 +296,9 @@ export default function FamilyDashboard() {
           </View>
         </View>
 
-        {/* ACTIONS RAPIDES (4 BOUTONS CLÉS) */}
+        {/* ACTIONS RAPIDES : grille de 4 tuiles blanches à pastilles colorées */}
         <View style={styles.quickActionsRow}>
+          {/* Tuile 1 (Bleu) : Ouvre l'écran Enfants pour créer un compte enfant */}
           <TouchableOpacity
             style={styles.quickActionCard}
             onPress={() => router.push('/(admin)/enfants')}
@@ -239,6 +310,7 @@ export default function FamilyDashboard() {
             <Text style={styles.quickActionLabel}>Ajouter Enfant</Text>
           </TouchableOpacity>
 
+          {/* Tuile 2 (Vert menthe) : Accès à la liste complète des enfants */}
           <TouchableOpacity
             style={styles.quickActionCard}
             onPress={() => router.push('/(admin)/enfants')}
@@ -250,6 +322,7 @@ export default function FamilyDashboard() {
             <Text style={styles.quickActionLabel}>Mes Enfants</Text>
           </TouchableOpacity>
 
+          {/* Tuile 3 (Violet) : Accès aux graphiques et enveloppes budgétaires */}
           <TouchableOpacity
             style={styles.quickActionCard}
             onPress={() => router.push('/(admin)/budget-analyses')}
@@ -261,6 +334,7 @@ export default function FamilyDashboard() {
             <Text style={styles.quickActionLabel}>Budgets</Text>
           </TouchableOpacity>
 
+          {/* Tuile 4 (Orange) : Accès au grand livre chronologique du foyer */}
           <TouchableOpacity
             style={styles.quickActionCard}
             onPress={() => router.push('/(admin)/historique')}
@@ -273,7 +347,7 @@ export default function FamilyDashboard() {
           </TouchableOpacity>
         </View>
 
-        {/* APERÇU DES ENFANTS DU FOYER */}
+        {/* APERÇU DES ENFANTS DU FOYER : titre + lien « Gérer » + liste ou état vide */}
         <View style={styles.sectionWrap}>
           <View
             style={[
@@ -284,6 +358,7 @@ export default function FamilyDashboard() {
             <SectionTitle style={{ marginBottom: 0 }}>
               Mes Enfants ({childrenList.length})
             </SectionTitle>
+            {/* Lien textuel ouvrant la gestion détaillée des comptes enfants */}
             <TouchableOpacity
               onPress={() => router.push('/(admin)/enfants')}
               activeOpacity={0.7}
@@ -293,6 +368,7 @@ export default function FamilyDashboard() {
           </View>
 
           {childrenList.length === 0 ? (
+            // État vide : carte blanche incitant le Parent à créer son premier compte enfant
             <View style={styles.emptyCard}>
               {/* Icône de deux personnes en contour ardoise */}
               <Ionicons name="people-outline" size={44} color={colors.gray} />
@@ -314,6 +390,7 @@ export default function FamilyDashboard() {
               </TouchableOpacity>
             </View>
           ) : (
+            // Liste des cartes résumées de chaque enfant (avatar, nom, email, solde disponible, bouton Donner)
             <View style={{ gap: 10 }}>
               {childrenList.map((ch) => (
                 <View
@@ -323,10 +400,12 @@ export default function FamilyDashboard() {
                     { flexDirection: isRTL ? 'row-reverse' : 'row' },
                   ]}
                 >
+                  {/* Avatar circulaire vert pâle de l'enfant */}
                   <View style={styles.childAvatar}>
                     <Ionicons name="person-outline" size={22} color={colors.forest} />
                   </View>
 
+                  {/* Identité et pastille du solde disponible actuel de l'enfant */}
                   <View style={{ flex: 1, marginHorizontal: 10 }}>
                     <Text style={styles.childName}>{ch.name}</Text>
                     <Text style={styles.childEmail}>{ch.email}</Text>
@@ -337,6 +416,7 @@ export default function FamilyDashboard() {
                     </View>
                   </View>
 
+                  {/* Bouton vert forêt « Donner » redirigeant vers l'écran Enfants pour allouer de l'argent */}
                   <TouchableOpacity
                     style={styles.giveMoneyBtn}
                     onPress={() => router.push('/(admin)/enfants')}
@@ -351,7 +431,7 @@ export default function FamilyDashboard() {
           )}
         </View>
 
-        {/* ACTIVITÉ RÉCENTE DE LA FAMILLE */}
+        {/* ACTIVITÉ RÉCENTE DE LA FAMILLE : 4 dernières allocations versées aux enfants */}
         <View style={styles.sectionWrap}>
           <View
             style={[
@@ -362,6 +442,7 @@ export default function FamilyDashboard() {
             <SectionTitle style={{ marginBottom: 0 }}>
               Activité Récente
             </SectionTitle>
+            {/* Lien vers l'historique consolidé complet (`/(admin)/historique`) */}
             <TouchableOpacity
               onPress={() => router.push('/(admin)/historique')}
               activeOpacity={0.7}
@@ -371,12 +452,14 @@ export default function FamilyDashboard() {
           </View>
 
           {myAllocations.length === 0 ? (
+            // Carte compacte lorsqu'aucune allocation n'a encore été effectuée
             <View style={styles.emptyMiniCard}>
               <Text style={styles.emptyMiniText}>
                 Aucun transfert d’argent réalisé pour l’instant.
               </Text>
             </View>
           ) : (
+            // Affiche au maximum les 4 dernières allocations avec icône verte et montant négatif en rouge
             <View style={{ gap: 8 }}>
               {myAllocations.slice(0, 4).map((alloc) => (
                 <View
@@ -386,9 +469,11 @@ export default function FamilyDashboard() {
                     { flexDirection: isRTL ? 'row-reverse' : 'row' },
                   ]}
                 >
+                  {/* Pastille verte contenant l'icône flèche sortante */}
                   <View style={styles.activityIcon}>
                     <Ionicons name="arrow-up" size={16} color={colors.forest} />
                   </View>
+                  {/* Bénéficiaire, motif (ou « Argent de poche ») et date */}
                   <View style={{ flex: 1, marginHorizontal: 8 }}>
                     <Text style={styles.activityTitle}>
                       Allocation à {alloc.childName}
@@ -397,6 +482,7 @@ export default function FamilyDashboard() {
                       {alloc.note || 'Argent de poche'} · {alloc.date}
                     </Text>
                   </View>
+                  {/* Montant débité affiché avec signe moins en rouge corail/framboise */}
                   <Text style={styles.activityAmount}>
                     −{formatTND(alloc.amount)}
                   </Text>
@@ -410,16 +496,22 @@ export default function FamilyDashboard() {
   );
 }
 
+// ============================================================================
+// FEUILLE DE STYLES : EN-TÊTE, CARTE ENVELOPPE ENFANTS, TUILES ET LISTES
+// ============================================================================
 const styles = StyleSheet.create({
+  // Marge interne globale de la zone défilable
   container: {
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 40,
   },
+  // Ligne d'en-tête familial (menu, accueil, cloche)
   headerRow: {
     alignItems: 'center',
     marginBottom: 16,
   },
+  // Bouton circulaire blanc ouvrant le tiroir latéral
   menuIconBtn: {
     width: 42,
     height: 42,
@@ -440,6 +532,7 @@ const styles = StyleSheet.create({
     color: colors.gray,
     marginTop: 2,
   },
+  // Bouton circulaire blanc des notifications
   notifBtn: {
     width: 42,
     height: 42,
@@ -450,6 +543,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+  // Pastille rouge placée en haut à droite de l'icône cloche
   notifBadgeDot: {
     position: 'absolute',
     top: 9,
@@ -459,6 +553,7 @@ const styles = StyleSheet.create({
     borderRadius: 4,
     backgroundColor: '#E11D48',
   },
+  // Grande carte vert forêt présentant le disponible de l'enveloppe Enfants
   fundCard: {
     backgroundColor: colors.forest,
     borderRadius: 22,
@@ -609,6 +704,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.forest,
   },
+  // Styles hérités / réservés pour d'éventuelles demandes enfants ou modales d'alerte
   requestCard: {
     backgroundColor: colors.white,
     borderRadius: 16,

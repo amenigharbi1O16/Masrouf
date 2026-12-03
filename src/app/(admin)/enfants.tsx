@@ -8,12 +8,41 @@
  * 1. De visualiser la liste de tous ses enfants rattachés avec leur solde disponible et allocations reçues.
  * 2. De créer un compte enfant indépendant avec identifiants de connexion dédiés (email et mot de passe).
  * 3. De sécuriser la transmission des identifiants au parent pour que l'enfant puisse se connecter seul.
- * 4. D'allouer rapidement de l'argent de poche directement depuis la fiche de chaque enfant.
+ * 4. D'allouer rapidement de l'argent de poche directement depuis la fiche de chaque enfant (avec alerte en cas de dépassement d'enveloppe).
+ * 5. De réinitialiser le mot de passe d'un enfant et consulter sa progression budgétaire sur 4 mois.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Est l'écran central d'administration des profils enfants du foyer : création des accès,
+ * versements d'argent de poche reliés à la catégorie canonique « Enfant », gestion de secours
+ * des mots de passe et suivi mensuel agrégé respectant la vie privée des achats de l'enfant.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - En-tête avec compteur « Mes Enfants (N) » et bouton vert forêt « Ajouter un enfant ».
+ * - Carte d'état vide si aucun enfant n'est rattaché, ou liste des cartes enfants contenant :
+ *   - Avatar vert menthe, nom, email, date d'inscription et badge « Enfant ».
+ *   - Grille 3 colonnes : Alloué, Dépensé (corail), Restant, plus une jauge de consommation.
+ *   - Deux boutons d'action : « Donner de l'argent » (vert forêt) et « Réinitialiser mot de passe » (menthe).
+ *   - Un panneau accordéon « Progression & Comparaison des mois » affichant les 4 derniers mois SQLite.
+ * - 5 fenêtres modales superposées : création de compte, affichage des identifiants créés,
+ *   allocation d'argent avec bandeau d'alerte de dépassement rouge, saisie de nouveau mot de passe
+ *   temporaire, et confirmation des nouveaux identifiants réinitialisés.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes des fiches, boutons, alertes et modales.
+ * - `expo-router` (`useRouter`) : navigation retour vers les onglets principaux (`/(tabs)`).
+ * - `react` (`useState`, `React.useMemo`) : états des 5 modales, accordéon et calculs budgétaires mémorisés.
+ * - `react-native` (`Alert`, `Modal`, `ScrollView`, `StyleSheet`, `Text`, `TouchableOpacity`, `View`) : UI et popups.
+ * - `@/components/Screen`, `@/components/ui`, `@/constants/theme`, `@/state/store`, `@/state/types`.
+ * - `@/utils/format`, `@/utils/i18n`, `@/utils/security`, `@/utils/categoryMatching`.
  */
 
+// Icônes vectorielles Ionicons (ajout personne, billet, clé, calendrier, coche, avertissement, croix)
 import { Ionicons } from '@expo/vector-icons';
+// Hook Expo Router permettant au bouton retour de renvoyer vers l'accueil `(tabs)`
 import { useRouter } from 'expo-router';
+// Bibliothèque React : `useState` gère les 5 modales et l'accordéon ; `React.useMemo` mémorise budget et dépenses Enfant
 import React, { useState } from 'react';
+// Primitives React Native : `Alert` (confirmation virement), `Modal` (5 fenêtres superposées), `ScrollView`, styles et éléments visuels
 import {
   Alert,
   Modal,
@@ -23,14 +52,23 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Gabarit d'écran Masrouf : fond crème, zone sûre, barre de titre traduite et bouton retour
 import { Screen } from '@/components/Screen';
+// Composants UI atomiques : `AlertBanner` (erreurs), `Body`, `Button`, `Eyebrow`, `Input` (formulaires modales), `SectionTitle`
 import { AlertBanner, Body, Button, Eyebrow, Input, SectionTitle } from '@/components/ui';
+// Palette officielle (`forest`, `mint`, `coral`, `warm`, `white`, `gray`, `muted`, `border`) et rayons (`radius`)
 import { colors, radius } from '@/constants/theme';
+// Store applicatif exposant `db`, le Parent connecté `me` et les actions `createChild`, `allocateMoney`, `resetChildPassword`
 import { useStore } from '@/state/store';
+// Type TypeScript `User` utilisé pour typer l'enfant ciblé lors d'un virement ou d'une réinitialisation
 import type { User } from '@/state/types';
+// Utilitaires de formatage : `formatTND` (montants en DT à 3 décimales) et `todayISO` (date du jour pour détecter le budget actif)
 import { formatTND, todayISO } from '@/utils/format';
+// Hook d'internationalisation fournissant `t()` et `isRTL` (adaptation visuelle droite-à-gauche en arabe)
 import { useTranslation } from '@/utils/i18n';
+// Utilitaires de sécurité : `isValidGmail` valide le format Gmail à la création (`passwordChecks` importé du module sécurité)
 import { isValidGmail, passwordChecks } from '@/utils/security';
+// Utilitaires d'identification de la catégorie canonique « Enfant » (`children`) pour calculer l'enveloppe disponible
 import {
   isChildrenCategory,
   findEnfantCategory,
@@ -38,12 +76,20 @@ import {
   CANONICAL_ENFANT_NAME,
 } from '@/utils/categoryMatching';
 
+/**
+ * MISSION DE L'ÉCRAN : ChildrenScreen
+ *   Gère le cycle de vie complet des comptes enfants du foyer (création, allocation
+ *   budgétaire avec contrôle de dépassement, réinitialisation du mot de passe et suivi 4 mois).
+ */
 export default function ChildrenScreen() {
+  // Routeur Expo utilisé pour revenir vers `/(tabs)` depuis la barre d'en-tête
   const router = useRouter();
+  // Base locale SQLite, profil Parent (`me`) et actions d'écriture du store
   const { db, me, actions } = useStore();
+  // Traductions et indicateur RTL pour aligner textes et rangées en arabe
   const { t, isRTL } = useTranslation();
 
-  // Modal d'ajout d'enfant
+  // États de la modale de création d'un nouveau compte Enfant (formulaire + erreur + chargement)
   const [createModal, setCreateModal] = useState(false);
   const [childName, setChildName] = useState('');
   const [childEmail, setChildEmail] = useState('');
@@ -51,14 +97,14 @@ export default function ChildrenScreen() {
   const [childError, setChildError] = useState('');
   const [createBusy, setCreateBusy] = useState(false);
 
-  // Modal d'affichage sécurisé des identifiants créés
+  // État de la modale d'affichage sécurisé des identifiants juste après la création du compte enfant
   const [createdCredentials, setCreatedCredentials] = useState<{
     name: string;
     email: string;
     pass: string;
   } | null>(null);
 
-  // Modal donner de l'argent
+  // États de la modale « Donner de l'argent » (allocation à un enfant + avertissement si dépassement d'enveloppe)
   const [giveModal, setGiveModal] = useState(false);
   const [selectedChild, setSelectedChild] = useState<User | null>(null);
   const [giveAmount, setGiveAmount] = useState('');
@@ -67,14 +113,14 @@ export default function ChildrenScreen() {
   const [giveBusy, setGiveBusy] = useState(false);
   const [showOverBudgetWarning, setShowOverBudgetWarning] = useState(false);
 
-  // Modal de réinitialisation du mot de passe d'un enfant
+  // États de la modale de réinitialisation du mot de passe d'un enfant existant
   const [resetModal, setResetModal] = useState(false);
   const [childToReset, setChildToReset] = useState<User | null>(null);
   const [newTempPassword, setNewTempPassword] = useState('');
   const [resetError, setResetError] = useState('');
   const [resetBusy, setResetBusy] = useState(false);
 
-  // Modal d'affichage sécurisé du mot de passe réinitialisé
+  // État de la modale récapitulative affichant le nouveau mot de passe temporaire après réinitialisation
   const [resetSuccessCreds, setResetSuccessCreds] = useState<{
     name: string;
     email: string;
@@ -82,26 +128,29 @@ export default function ChildrenScreen() {
   } | null>(null);
 
 
-  // Calcul dynamique de l'enveloppe budgétaire catégorie « Enfants » pour le parent
+  // Bornes calendaires du mois courant pour calculer l'enveloppe « Enfant » restante avant un virement
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const startOfMonth = `${currentMonthKey}-01`;
   const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
+  // Détection de la catégorie canonique « Enfant » dans le référentiel local
   const catEnfant = findEnfantCategory(db.categories);
   const catEnfantId = catEnfant?.id || CANONICAL_ENFANT_ID;
 
+  // Budget actif du Parent pour le mois courant (ou période couvrant aujourd'hui)
   const activeBudget =
     db.budgets.find((b) => b.userId === me?.id && b.start.slice(0, 7) === currentMonthKey) ||
     db.budgets.find((b) => b.userId === me?.id && b.start <= todayISO() && b.end >= todayISO()) ||
     db.budgets.find((b) => b.userId === me?.id);
 
+  // Budget familial du mois courant (table `family_budgets`) utilisé en complément si besoin
   const familyBudget = db.familyBudgets?.find(
     (b) => b.parentId === me?.id && (b.month === currentMonthKey || b.start === startOfMonth)
   );
 
-  // Somme des allocations réservées à la catégorie Enfant
+  // Somme mémorisée des enveloppes prévues pour la catégorie Enfant dans le budget du Parent
   const catEnfantBudget = React.useMemo(() => {
     let sum = 0;
     const allocs = activeBudget?.allocations || familyBudget?.allocations || {};
@@ -113,7 +162,7 @@ export default function ChildrenScreen() {
     return sum;
   }, [activeBudget, familyBudget, catEnfantId, db.categories]);
 
-  // Dépenses actuelles dans la catégorie Enfant ce mois-ci
+  // Somme mémorisée des montants déjà dépensés ou alloués dans la catégorie Enfant ce mois-ci
   const currentEnfantSpent = React.useMemo(() => {
     return db.expenses
       .filter(
@@ -128,16 +177,21 @@ export default function ChildrenScreen() {
       .reduce((sum, e) => sum + e.amount, 0);
   }, [db.expenses, me?.id, catEnfantId, db.categories, startOfMonth, endOfMonth]);
 
+  // Reliquat disponible dans l'enveloppe Enfant avant alerte de dépassement
   const remainingEnfantBudget = Math.max(0, catEnfantBudget - currentEnfantSpent);
 
-  // Liste des enfants
+  // Liste filtrée des comptes enfants rattachés au Parent ou au même foyer
   const childrenList = db.users.filter(
     (u) => u.role === 'child' && (u.parentId === me?.id || u.familyId === me?.familyId)
   );
 
-  // État d'expansion de l'historique mensuel par enfant
+  // État dictionnaire mémorisant quels accordéons d'historique mensuel sont dépliés (`{ [childId]: boolean }`)
   const [expandedChildHistory, setExpandedChildHistory] = useState<Record<string, boolean>>({});
 
+  /**
+   * MISSION DE LA FONCTION : toggleChildHistory
+   *   Déplie ou replie le volet d'historique budgétaire sur 4 mois d'un enfant donné.
+   */
   const toggleChildHistory = (childId: string) => {
     setExpandedChildHistory((prev) => ({
       ...prev,
@@ -145,7 +199,12 @@ export default function ChildrenScreen() {
     }));
   };
 
-  // Calcul de l'historique mensuel réel sur les 4 derniers mois pour un enfant depuis SQLite
+  /**
+   * MISSION DE LA FONCTION : getChildMonthlyHistory
+   *   Calcule à partir des tables SQLite locales (budgets, allocations, dépenses, achats)
+   *   les totaux mensuels agrégés des 4 derniers mois pour un enfant (alloué, dépensé, restant, %).
+   *   Respecte la vie privée : aucun libellé d'achat ou dépense individuelle n'est retourné.
+   */
   const getChildMonthlyHistory = (childId: string) => {
     const months = [];
     const baseDate = new Date();
@@ -200,30 +259,45 @@ export default function ChildrenScreen() {
     return months;
   };
 
+  /**
+   * MISSION DE LA FONCTION : handleOpenCreate
+   *   Réinitialise le formulaire et ouvre la modale de création d'un nouveau compte Enfant.
+   */
   const handleOpenCreate = () => {
+    // Remise à zéro des champs nom, Gmail, mot de passe et message d'erreur
     setChildName('');
     setChildEmail('');
     setChildPassword('');
     setChildError('');
+    // Ouverture de la modale bottom sheet de création
     setCreateModal(true);
   };
 
+  /**
+   * MISSION DE LA FONCTION : submitCreateChild
+   *   Valide nom, email Gmail et mot de passe (>= 8 caractères), appelle `actions.createChild`
+   *   pour créer le compte Enfant rattaché au Parent en SQLite, puis ouvre la modale des identifiants.
+   */
   const submitCreateChild = async () => {
+    // Vérification du nom non vide
     if (!childName.trim()) {
       setChildError(t('erreur_nom_requis'));
       return;
     }
 
+    // Vérification du format Gmail strict imposé à la création
     if (!isValidGmail(childEmail.trim())) {
       setChildError(t('erreur_email_gmail_requis'));
       return;
     }
 
+    // Vérification de la longueur minimale du mot de passe (8 caractères)
     if (childPassword.length < 8) {
       setChildError('Le mot de passe doit contenir au moins 8 caractères.');
       return;
     }
 
+    // Verrouillage du bouton pendant la persistance SQLite et le hachage SHA-256
     setCreateBusy(true);
     setChildError('');
 
@@ -236,8 +310,10 @@ export default function ChildrenScreen() {
     setCreateBusy(false);
 
     if (!res.ok) {
+      // Affiche l'erreur métier renvoyée par le store (ex. email déjà utilisé)
       setChildError(res.error ?? 'Erreur lors de la création du compte enfant.');
     } else {
+      // Ferme le formulaire puis affiche la carte récapitulative des identifiants au Parent
       setCreateModal(false);
       setCreatedCredentials({
         name: childName.trim(),
@@ -247,7 +323,12 @@ export default function ChildrenScreen() {
     }
   };
 
+  /**
+   * MISSION DE LA FONCTION : handleOpenGive
+   *   Ouvre la modale d'allocation financière (« Donner de l'argent ») ciblée sur l'enfant sélectionné.
+   */
   const handleOpenGive = (ch: User) => {
+    // Cible l'enfant bénéficiaire et réinitialise montant, motif, erreur et bannière de dépassement
     setSelectedChild(ch);
     setGiveAmount('');
     setGiveNote('');
@@ -256,12 +337,19 @@ export default function ChildrenScreen() {
     setGiveModal(true);
   };
 
+  /**
+   * MISSION DE LA FONCTION : executeAllocation
+   *   Exécute l'allocation vers l'enfant dans SQLite (`family_allocation`, mise à jour `user` et `budget` enfant)
+   *   via `actions.allocateMoney`, puis affiche une alerte confirmant le transfert (avec mention éventuelle de dépassement).
+   */
   const executeAllocation = async (num: number) => {
+    // Garde anti-double clic ou absence de bénéficiaire sélectionné
     if (!selectedChild || giveBusy) return;
     setGiveBusy(true);
     setGiveError('');
 
     try {
+      // Exécute le crédit sur le solde de l'enfant et enregistre la dépense dans la catégorie Enfant du Parent
       const res = await actions.allocateMoney(
         selectedChild.id,
         num,
@@ -271,6 +359,7 @@ export default function ChildrenScreen() {
       if (!res.ok) {
         setGiveError(res.error ?? 'Erreur lors de l’allocation.');
       } else {
+        // Ferme la modale et notifie le succès via une boîte native (précise si l'enveloppe Enfant est dépassée)
         setGiveModal(false);
         setShowOverBudgetWarning(false);
         const isExceeded = (catEnfantBudget > 0 && currentEnfantSpent + num > catEnfantBudget) || catEnfantBudget === 0;
@@ -286,24 +375,31 @@ export default function ChildrenScreen() {
     }
   };
 
+  /**
+   * MISSION DE LA FONCTION : submitGiveMoney
+   *   Valide le montant saisi (> 0) et contrôle s'il dépasse l'enveloppe « Enfant » du Parent.
+   *   En cas de dépassement non confirmé, bascule l'état `showOverBudgetWarning` avant d'appeler `executeAllocation`.
+   */
   const submitGiveMoney = async () => {
     if (!selectedChild || giveBusy) return;
+    // Normalise la virgule décimale et vérifie un montant strictement positif
     const num = parseFloat(giveAmount.replace(',', '.'));
     if (isNaN(num) || num <= 0) {
       setGiveError(isRTL ? 'الرجاء إدخال مبلغ صحيح أكبر من صفر.' : 'Veuillez saisir un montant valide supérieur à 0.');
       return;
     }
 
+    // Projection du cumul mensuel dans la catégorie Enfant après ce virement
     const projectedSpent = currentEnfantSpent + num;
     const willExceed = (catEnfantBudget > 0 && projectedSpent > catEnfantBudget) || catEnfantBudget === 0;
 
-    // Avertir le parent si le montant dépasse le budget alloué à la catégorie Enfants
+    // Avertir le parent en deux étapes si le montant dépasse le budget alloué à la catégorie Enfants (ou si budget = 0)
     if (willExceed && !showOverBudgetWarning) {
       setShowOverBudgetWarning(true);
       return;
     }
 
-    // Allocation validée (ou confirmation de dépassement acceptée)
+    // Allocation validée (ou confirmation de dépassement acceptée par le Parent)
     await executeAllocation(num);
   };
 
@@ -361,11 +457,14 @@ export default function ChildrenScreen() {
   };
 
   return (
+    // Gabarit de page standard avec titre « Enfants » et bouton retour vers `/(tabs)`
     <Screen title={t('enfants')} back onBack={() => router.replace('/(tabs)')}>
+      {/* Surtitre en majuscules aligné selon le sens de lecture */}
       <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
         FOYER & FAMILLE · GESTION DES ENFANTS
       </Eyebrow>
 
+      {/* En-tête de section : titre avec compteur à gauche et bouton vert forêt « Ajouter un enfant » à droite */}
       <View
         style={[
           styles.headerRow,
@@ -376,6 +475,7 @@ export default function ChildrenScreen() {
           Mes Enfants ({childrenList.length})
         </SectionTitle>
 
+        {/* Bouton pilule vert forêt ouvrant la modale de création d'un compte enfant */}
         <TouchableOpacity
           style={styles.addBtn}
           onPress={handleOpenCreate}
@@ -386,13 +486,15 @@ export default function ChildrenScreen() {
         </TouchableOpacity>
       </View>
 
+      {/* Paragraphe introductif rappelant le rôle éducatif des comptes enfants */}
       <Body style={{ textAlign: isRTL ? 'right' : 'left', marginBottom: 16 }}>
         Chaque enfant dispose de son propre compte sécurisé pour suivre son argent
         de poche et apprendre à gérer son budget en autonomie.
       </Body>
 
-      {/* LISTE DES CARTES ENFANTS */}
+      {/* LISTE DES CARTES ENFANTS : état vide illustré ou cartes détaillées par enfant */}
       {childrenList.length === 0 ? (
+        // Carte d'état vide centrée avec icône grise et bouton de création rapide
         <View style={styles.emptyCard}>
           <Ionicons name="people-outline" size={48} color={colors.gray} />
           <Text style={styles.emptyTitle}>Aucun enfant pour le moment</Text>
@@ -403,32 +505,35 @@ export default function ChildrenScreen() {
           <Button label="+ Ajouter un enfant" onPress={handleOpenCreate} />
         </View>
       ) : (
+        // Liste verticale des cartes individuelles de chaque enfant rattaché
         <View style={{ gap: 14 }}>
           {childrenList.map((ch) => {
-            // Recherche du budget personnel de l'enfant dans la base
+            // Recherche du budget personnel actif de l'enfant dans la base
             const chBudget =
               db.budgets.find(
                 (b) => b.userId === ch.id && b.start <= todayISO() && todayISO() <= b.end
               ) || db.budgets.find((b) => b.userId === ch.id);
-            // Montant alloué à l'enfant
+            // Montant total alloué à l'enfant sur la période
             const allocated = chBudget?.total || ch.allocatedTotal || 0;
-            // Somme des dépenses de l'enfant
+            // Somme des dépenses directes de l'enfant sur la période
             const chExpenses = db.expenses
               .filter((e) => e.userId === ch.id && (chBudget ? e.date >= chBudget.start && e.date <= chBudget.end : true))
               .reduce((s, e) => s + e.amount, 0);
-            // Somme des achats de l'enfant
+            // Somme des achats de produits de l'enfant sur la période
             const chPurchases = db.purchases
               .filter((p) => p.userId === ch.id && (chBudget ? p.date >= chBudget.start && p.date <= chBudget.end : true))
               .reduce((s, p) => s + p.price, 0);
-            // Total dépensé par l'enfant
+            // Total cumulé dépensé par l'enfant
             const spent = chExpenses + chPurchases;
-            // Solde disponible restant
+            // Solde disponible restant (jamais négatif à l'affichage)
             const remaining = Math.max(0, allocated - spent);
-            // Pourcentage budgétaire consommé
+            // Pourcentage budgétaire consommé utilisé pour la jauge et le libellé
             const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
 
             return (
+              // Carte blanche ombrée regroupant identité, compteurs, jauge, boutons et historique 4 mois
               <View key={ch.id} style={styles.childCard}>
+                {/* Haut de carte : avatar circulaire menthe, nom/email/date d'inscription et badge « Enfant » */}
                 <View
                   style={[
                     styles.childCardTop,
@@ -455,7 +560,7 @@ export default function ChildrenScreen() {
 
                 <View style={styles.divider} />
 
-                {/* Synthèse budgétaire : alloué, dépensé, restant */}
+                {/* Synthèse budgétaire en 3 colonnes : Alloué (vert forêt), Dépensé (corail), Restant (vert forêt) */}
                 <View style={styles.statsRow}>
                   <View style={styles.statCol}>
                     <Text style={styles.statLabel}>Alloué</Text>
@@ -483,7 +588,7 @@ export default function ChildrenScreen() {
                   </View>
                 </View>
 
-                {/* Barre horizontale de progression du budget de l'enfant */}
+                {/* Barre horizontale de progression du budget de l'enfant (devient rouge corail si > 100 %) */}
                 <View style={styles.progressContainer}>
                   <View style={styles.progressBarTrack}>
                     <View
@@ -499,8 +604,9 @@ export default function ChildrenScreen() {
                   </Text>
                 </View>
 
-                {/* Actions disponibles pour le parent sur le compte de l'enfant */}
+                {/* Actions disponibles pour le parent : allouer de l'argent ou réinitialiser le mot de passe */}
                 <View style={styles.actionRow}>
+                  {/* Bouton vert forêt ouvrant la modale d'allocation (« Donner de l'argent ») */}
                   <TouchableOpacity
                     style={styles.giveBtn}
                     onPress={() => handleOpenGive(ch)}
@@ -510,6 +616,7 @@ export default function ChildrenScreen() {
                     <Text style={styles.giveBtnText}>Donner de l'argent</Text>
                   </TouchableOpacity>
 
+                  {/* Bouton vert menthe ouvrant la modale de réinitialisation du mot de passe */}
                   <TouchableOpacity
                     style={styles.resetPwBtn}
                     onPress={() => handleOpenReset(ch)}
@@ -520,7 +627,7 @@ export default function ChildrenScreen() {
                   </TouchableOpacity>
                 </View>
 
-                {/* Bouton pour afficher/masquer l'historique et la comparaison mensuelle */}
+                {/* Bouton accordéon pour afficher ou masquer l'historique budgétaire sur les 4 derniers mois */}
                 <TouchableOpacity
                   style={{
                     flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -547,7 +654,7 @@ export default function ChildrenScreen() {
                   </Text>
                 </TouchableOpacity>
 
-                {/* Vue dépliante de comparaison des mois passés */}
+                {/* Vue dépliante de comparaison des 4 derniers mois (totaux SQLite agrégés sans achats privés) */}
                 {expandedChildHistory[ch.id] && (
                   <View style={{ marginTop: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: '#E8ECEF', gap: 10 }}>
                     <Text style={{ fontSize: 12, fontWeight: '800', color: colors.forest, textAlign: isRTL ? 'right' : 'left' }}>
@@ -555,6 +662,7 @@ export default function ChildrenScreen() {
                     </Text>
 
                     {getChildMonthlyHistory(ch.id).map((hm) => (
+                      // Carte compacte pour un mois civil : libellé mois, % consommé, mini-jauge et Alloué/Dépensé/Restant
                       <View
                         key={hm.monthKey}
                         style={{
@@ -581,7 +689,7 @@ export default function ChildrenScreen() {
                           </Text>
                         </View>
 
-                        {/* Progression bar mini */}
+                        {/* Mini-barre de progression mensuelle (corail si > 100 %, vert forêt sinon) */}
                         <View style={{ height: 6, backgroundColor: '#E2E8F0', borderRadius: 3, overflow: 'hidden' }}>
                           <View
                             style={{
@@ -592,6 +700,7 @@ export default function ChildrenScreen() {
                           />
                         </View>
 
+                        {/* Ligne de synthèse des montants Alloué / Dépensé / Restant du mois */}
                         <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between' }}>
                           <Text style={{ fontSize: 11, color: colors.gray }}>
                             {isRTL ? 'المخصص : ' : 'Alloué : '}{formatTND(hm.allocated)}
@@ -613,15 +722,17 @@ export default function ChildrenScreen() {
         </View>
       )}
 
-      {/* MODAL CRÉATION ENFANT */}
+      {/* MODALE 1 — CRÉATION ENFANT : bottom sheet de saisie nom, Gmail et mot de passe initial */}
       <Modal
         visible={createModal}
         transparent
         animationType="slide"
         onRequestClose={() => setCreateModal(false)}
       >
+        {/* Fond assombri et feuille inférieure blanche */}
         <View style={styles.backdrop}>
           <View style={styles.sheet}>
+            {/* En-tête de la modale création : titre et bouton croix de fermeture */}
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Ajouter un enfant</Text>
               <TouchableOpacity
@@ -632,10 +743,12 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Bannière d'erreur rouge si nom manquant, email non-Gmail ou mot de passe < 8 caractères */}
             {childError ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={childError} />
             ) : null}
 
+            {/* Champ texte : nom complet de l'enfant */}
             <Input
               label="Nom complet de l'enfant"
               value={childName}
@@ -647,6 +760,7 @@ export default function ChildrenScreen() {
               autoFocus
             />
 
+            {/* Champ email Gmail dédié à la connexion autonome de l'enfant */}
             <Input
               label="Adresse email de connexion (Gmail)"
               value={childEmail}
@@ -658,6 +772,7 @@ export default function ChildrenScreen() {
               placeholder="youssef.enfant@gmail.com"
             />
 
+            {/* Champ mot de passe masqué (minimum 8 caractères requis) */}
             <Input
               label="Mot de passe initial (8+ caractères)"
               value={childPassword}
@@ -669,6 +784,7 @@ export default function ChildrenScreen() {
               placeholder="Mot de passe secret"
             />
 
+            {/* Boutons de soumission (avec état de chargement) et d'annulation */}
             <View style={styles.modalBtnGroup}>
               <Button
                 label="Créer le compte enfant"
@@ -685,7 +801,7 @@ export default function ChildrenScreen() {
         </View>
       </Modal>
 
-      {/* MODAL SUCCÈS & IDENTIFIANTS DU COMPTE ENFANT CRÉÉ */}
+      {/* MODALE 2 — SUCCÈS & IDENTIFIANTS : carte centrée récapitulant nom, email et mot de passe à transmettre */}
       <Modal
         visible={!!createdCredentials}
         transparent
@@ -694,6 +810,7 @@ export default function ChildrenScreen() {
       >
         <View style={styles.backdropCenter}>
           <View style={styles.credCard}>
+            {/* Icône coche verte de validation */}
             <View style={styles.credIconWrap}>
               <Ionicons name="checkmark-circle" size={44} color={colors.forest} />
             </View>
@@ -704,6 +821,7 @@ export default function ChildrenScreen() {
               connecter à son Espace Enfant sur son téléphone :
             </Text>
 
+            {/* Encadré beige crème affichant les 3 informations de connexion en clair une seule fois */}
             <View style={styles.credBox}>
               <View style={styles.credLine}>
                 <Text style={styles.credLabel}>Nom :</Text>
@@ -721,6 +839,7 @@ export default function ChildrenScreen() {
               </View>
             </View>
 
+            {/* Bouton de fermeture de la carte d'identifiants */}
             <Button
               label="C'est noté, fermer"
               onPress={() => setCreatedCredentials(null)}
@@ -729,7 +848,7 @@ export default function ChildrenScreen() {
         </View>
       </Modal>
 
-      {/* MODAL DONNER DE L'ARGENT */}
+      {/* MODALE 3 — ALLOCATION (« DONNER DE L'ARGENT ») + ALERTE DÉPASSEMENT D'ENVELOPPE ENFANT */}
       <Modal
         visible={giveModal}
         transparent
@@ -738,6 +857,7 @@ export default function ChildrenScreen() {
       >
         <View style={styles.backdrop}>
           <View style={styles.sheet}>
+            {/* En-tête : prénom de l'enfant bénéficiaire + rappel du budget et disponible de la catégorie Enfant */}
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>
                 <Text style={styles.modalTitle}>
@@ -759,6 +879,7 @@ export default function ChildrenScreen() {
                   </Text>
                 </Text>
               </View>
+              {/* Bouton croix réinitialisant aussi l'état d'avertissement de dépassement */}
               <TouchableOpacity
                 onPress={() => {
                   setGiveModal(false);
@@ -770,10 +891,12 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Bannière d'erreur rouge si le montant saisi est vide, <= 0 ou en cas d'échec store */}
             {giveError ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={giveError} />
             ) : null}
 
+            {/* ALERTE DÉPASSEMENT : encadré rouge affiché si le virement dépasse l'enveloppe Enfant ou si aucun budget Enfant n'est défini */}
             {showOverBudgetWarning ? (
               <View style={styles.warningAlertBox}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
@@ -794,6 +917,7 @@ export default function ChildrenScreen() {
               </View>
             ) : null}
 
+            {/* Champ montant décimal en Dinars Tunisiens (réinitialise l'alerte si modifié) */}
             <Input
               label="Montant de l'allocation (TND)"
               value={giveAmount}
@@ -807,6 +931,7 @@ export default function ChildrenScreen() {
               autoFocus
             />
 
+            {/* Champ motif / note facultative visible dans le journal d'allocations */}
             <Input
               label="Motif ou note pour l'enfant"
               value={giveNote}
@@ -814,6 +939,7 @@ export default function ChildrenScreen() {
               placeholder="Ex: Semaine de cours, félicitations..."
             />
 
+            {/* Boutons adaptatifs : passe en rouge (`danger`) pour confirmer un dépassement, et permet de modifier le montant */}
             <View style={styles.modalBtnGroup}>
               <Button
                 label={
@@ -842,7 +968,7 @@ export default function ChildrenScreen() {
         </View>
       </Modal>
 
-      {/* MODAL RÉINITIALISATION DU MOT DE PASSE DE L'ENFANT */}
+      {/* MODALE 4 — RÉINITIALISATION MOT DE PASSE : bottom sheet pour définir un nouveau mot de passe temporaire */}
       <Modal
         visible={resetModal}
         transparent
@@ -851,6 +977,7 @@ export default function ChildrenScreen() {
       >
         <View style={styles.backdrop}>
           <View style={styles.sheet}>
+            {/* En-tête rappelant le nom et l'email du compte enfant ciblé */}
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>
@@ -868,10 +995,12 @@ export default function ChildrenScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Bannière d'erreur si le mot de passe temporaire contient moins de 8 caractères */}
             {resetError ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={resetError} />
             ) : null}
 
+            {/* Champ texte pré-rempli (`Masrouf2026!`) modifiable par le Parent */}
             <Input
               label="Nouveau mot de passe temporaire (8+ car.)"
               value={newTempPassword}
@@ -883,6 +1012,7 @@ export default function ChildrenScreen() {
               autoFocus
             />
 
+            {/* Boutons de validation et d'annulation */}
             <View style={styles.modalBtnGroup}>
               <Button
                 label="Valider le nouveau mot de passe"
@@ -899,7 +1029,7 @@ export default function ChildrenScreen() {
         </View>
       </Modal>
 
-      {/* MODAL SUCCÈS RÉINITIALISATION MOT DE PASSE */}
+      {/* MODALE 5 — SUCCÈS RÉINITIALISATION MOT DE PASSE : carte centrée récapitulant les nouveaux accès */}
       <Modal
         visible={!!resetSuccessCreds}
         transparent
@@ -908,6 +1038,7 @@ export default function ChildrenScreen() {
       >
         <View style={styles.backdropCenter}>
           <View style={styles.credCard}>
+            {/* Icône clé vert forêt */}
             <View style={styles.credIconWrap}>
               <Ionicons name="key" size={44} color={colors.forest} />
             </View>
@@ -917,6 +1048,7 @@ export default function ChildrenScreen() {
               Transmettez ce nouveau mot de passe temporaire à votre enfant :
             </Text>
 
+            {/* Encadré récapitulatif nom, email et nouveau mot de passe temporaire */}
             <View style={styles.credBox}>
               <View style={styles.credLine}>
                 <Text style={styles.credLabel}>Nom :</Text>
@@ -934,6 +1066,7 @@ export default function ChildrenScreen() {
               </View>
             </View>
 
+            {/* Bouton de fermeture une fois les accès notés par le Parent */}
             <Button
               label="C'est noté, fermer"
               onPress={() => setResetSuccessCreds(null)}
@@ -945,7 +1078,11 @@ export default function ChildrenScreen() {
   );
 }
 
+// ============================================================================
+// FEUILLE DE STYLES : EN-TÊTE, CARTES ENFANTS, JAUGES, MODALES ET ALERTES
+// ============================================================================
 const styles = StyleSheet.create({
+  // En-tête de section et bouton « Ajouter un enfant »
   headerRow: {
     alignItems: 'center',
     justifyContent: 'space-between',
@@ -965,6 +1102,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  // Carte d'état vide centrée lorsqu'aucun enfant n'existe
   emptyCard: {
     backgroundColor: colors.white,
     borderRadius: 20,
@@ -987,6 +1125,7 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     marginVertical: 12,
   },
+  // Carte blanche individuelle d'un enfant avec ombre légère
   childCard: {
     backgroundColor: colors.white,
     borderRadius: 18,
@@ -1106,6 +1245,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'right',
   },
+  // Boutons d'action de carte enfant (Donner de l'argent + Réinitialiser mot de passe)
   actionRow: {
     marginTop: 14,
     paddingTop: 12,
@@ -1141,6 +1281,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  // Fenêtres modales bottom-sheet et cartes centrées d'identifiants
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -1236,6 +1377,7 @@ const styles = StyleSheet.create({
     color: colors.forest,
     fontWeight: '700',
   },
+  // Encadré rouge d'alerte de dépassement dans la modale d'allocation
   warningAlertBox: {
     backgroundColor: '#FEF2F2',
     borderColor: colors.coral,

@@ -3,6 +3,11 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-053
  * COMPOSANT : AlertBanner (Bannière d'Alerte et d'Information Contextuelle)
  *
+ * MISSION DU FICHIER :
+ * Fournir un bandeau d'alerte et d'information contextuelle réutilisable à 4 tonalités
+ * visuelles (`success`, `info`, `warning`, `danger`), doté d'une icône vectorielle dédiée
+ * et d'une adaptation bidirectionnelle automatique (LTR / RTL).
+ *
  * RÔLE DU COMPOSANT :
  * Composant atomique d'alerte et d'information visuelle à 4 tonalités (`Tone`) :
  * 1. `success` : vert menthe doux avec coche verte (`checkmark-circle`).
@@ -10,17 +15,32 @@
  * 3. `warning` : or ambré doux avec icône d'alerte (`alert-circle`).
  * 4. `danger` : rose corail doux avec triangle d'avertissement (`warning`).
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Cartouche coloré à coins arrondis (radius 16), avec icône IonIcons à gauche (ou à droite en RTL),
- * titre en gras et détail descriptif en taille 12px, parfaitement lisible.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Uniformise les retours visuels importants sur tous les écrans (confirmations d'action,
+ * alertes de seuil budgétaire, erreurs de validation ou conseils contextuels) tout en
+ * garantissant l'accessibilité (`accessibilityRole="alert"`) et la prise en charge de l'arabe.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ * Cartouche coloré à coins arrondis (radius 16), avec icône IonIcons 22px à gauche (ou à droite en RTL),
+ * titre en gras (14px) et détail descriptif optionnel en taille 12px, parfaitement lisible.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : définition et rendu du composant fonctionnel `AlertBanner`.
+ * - `react-native` (`View`, `Text`, `StyleSheet`) : structure du cartouche coloré, affichage du titre/détail et compilation des styles.
+ * - `@expo/vector-icons` (`Ionicons`) : icône vectorielle de statut (`checkmark-circle`, `information-circle`, `alert-circle`, `warning`).
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs sémantiques (`mint`, `green`, `goldSoft`, `coralSoft`) et arrondi `radius.card`.
+ * - `@/utils/i18n` (`useTranslation`) : drapeau `isRTL` pour inverser le flux horizontal et l'alignement du texte en arabe.
  */
 
+// Librairie d'icônes vectorielles : affiche le pictogramme d'état 22px au début de la bannière
 import { Ionicons } from '@expo/vector-icons';
+// Noyau React : permet de déclarer le composant fonctionnel JSX AlertBanner
 import React from 'react';
+// Primitives React Native : View pour le cartouche et le conteneur texte, Text pour titre/détail, StyleSheet pour les styles natifs
 import { StyleSheet, Text, View } from 'react-native';
-// Constantes de thème (couleurs écologiques)
+// Constantes de thème : fournit les couleurs écologiques/alertes (mint, green, goldSoft, coralSoft) et l'arrondi de carte (radius.card)
 import { colors, radius } from '@/constants/theme';
-// Système d'internationalisation et détection RTL
+// Système d'internationalisation : expose isRTL pour inverser la rangée (row-reverse) et aligner le texte à droite en arabe
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -56,7 +76,16 @@ interface AlertBannerProps {
 }
 
 /**
- * Bannière d'alerte contextuelle.
+ * MISSION DU COMPOSANT :
+ * Rendre une bannière d'alerte contextuelle lisible, accessible et adaptée au sens de lecture.
+ *
+ * RÔLE DANS L'APPLICATION :
+ * Associe la tonalité demandée (`TONES[tone]`) au sens de lecture (`isRTL`) pour afficher
+ * un message d'état immédiat (`accessibilityRole="alert"`).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * Un cartouche arrondi coloré contenant une icône 22px, un titre gras et, s'il est fourni,
+ * un sous-texte descriptif en dessous.
  */
 export function AlertBanner({
   title,
@@ -80,16 +109,16 @@ export function AlertBanner({
       ]}
       accessibilityRole="alert"
     >
-      {/* Icône thématique vectorielle IonIcons de 22px */}
+      {/* Icône thématique vectorielle IonIcons de 22px alignée avec le titre (décalage de 1px en haut) */}
       <Ionicons
         name={t.icon}
         size={22}
         color={t.fg}
         style={{ marginTop: 1 }}
       />
-      {/* Conteneur textuel regroupant le titre et la description */}
+      {/* Conteneur textuel flexible (flex: 1) regroupant le titre et la description sur le reste de la largeur */}
       <View style={{ flex: 1 }}>
-        {/* Titre en gras héritant de la couleur de premier plan */}
+        {/* Titre en gras héritant de la couleur de premier plan et aligné selon RTL/LTR */}
         <Text
           style={[
             styles.title,
@@ -98,7 +127,7 @@ export function AlertBanner({
         >
           {title}
         </Text>
-        {/* Paragraphe descriptif affiché uniquement si fourni */}
+        {/* Paragraphe descriptif optionnel de 12px affiché uniquement si `detail` est non vide */}
         {detail ? (
           <Text
             style={[
@@ -114,21 +143,21 @@ export function AlertBanner({
   );
 }
 
-/** Styles graphiques de la bannière d'alerte */
+/** Styles graphiques de la bannière d'alerte (compilés par StyleSheet) */
 const styles = StyleSheet.create({
-  // Boîte avec espacement interne de 14px, coins arrondis de 16px et écartement de 10px
+  // Cartouche principal : espacement interne de 14px, coins arrondis (radius.card = 16px) et écart de 10px entre icône et texte
   box: {
     gap: 10,
     padding: 14,
     borderRadius: radius.card,
   },
-  // Typographie du titre (14px, semi-bold 600)
+  // Typographie du titre principal (14px, semi-bold 600, interligne 20px)
   title: {
     fontSize: 14,
     lineHeight: 20,
     fontWeight: '600',
   },
-  // Typographie du texte de détail (12px, regular)
+  // Typographie du texte de détail secondaire (12px, interligne 17px, espacé de 2px sous le titre)
   detail: {
     fontSize: 12,
     lineHeight: 17,

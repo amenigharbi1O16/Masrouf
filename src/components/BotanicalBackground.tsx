@@ -3,24 +3,41 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-058-BOTANICAL-BG
  * COMPOSANT : Décoration d'Arrière-Plan Botanique Masrouf (Botanical Background)
  *
- * MISSION DU COMPOSANT :
- * Créer un décor immersif, apaisant et raffiné pour l'écran de bienvenue :
- * 1. Fond plein écran crème chaleureux (#FBFAF6).
- * 2. Deux grandes vagues organiques vertes confinées strictement aux coins :
- *    - Coin supérieur gauche : vague vert forêt / moyen avec sous-couche vert menthe lumineuse (#D9EEDD).
- *    - Coin inférieur droit : vague vert forêt (#112B28) avec sous-couche vert clair (#A8D5A0).
- * 3. Deux branches botaniques très discrètes et délicates en filigrane :
- *    - Coin supérieur droit : branche incurvée avec feuilles en vert très pâle (#E8F2E0) à 15% d'opacité.
- *    - Coin inférieur gauche : branche orientée vers le haut à 15% d'opacité.
- * 4. Respect total de la zone centrale libre, sans surcharge ni interférence avec le contenu principal.
+ * MISSION DU FICHIER :
+ * Créer un calque décoratif SVG immersif, apaisant et léger placé en arrière-plan (sur le fond
+ * crème du conteneur parent, sans capter les interactions tactiles) afin de signer l'identité
+ * visuelle botanique de Masrouf :
+ * 1. Deux grandes vagues organiques vertes confinées strictement aux coins opposés :
+ *    - Coin supérieur gauche : vague vert forêt (`colors.forest`) avec sous-couche vert menthe (`colors.mint`, opacité 0.85).
+ *    - Coin inférieur droit : vague vert forêt (`colors.forest`) avec sous-couche vert clair (`colors.lightGreen`, opacité 0.7).
+ * 2. Deux branches botaniques très discrètes et délicates en filigrane (`opacity={0.18}`) :
+ *    - Coin supérieur droit : tige incurvée avec 5 feuilles en vert très pâle (`colors.veryPaleGreen`).
+ *    - Coin inférieur gauche : tige symétrique montant depuis le coin avec 5 feuilles en vert très pâle.
+ * 3. Respect total de la zone centrale libre, sans surcharge ni interférence avec le contenu principal (`pointerEvents="none"`).
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Utilisé sur les écrans d'accueil, de bienvenue ou d'authentification pour habiller l'arrière-plan
+ * automatiquement quelle que soit la taille du smartphone grâce à `useWindowDimensions`.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * Quatre motifs vectoriels SVG ancrés aux quatre coins de l'écran (deux vagues vertes superposées en
+ * haut à gauche et en bas à droite, deux rameaux feuillus en filigrane en haut à droite et en bas à gauche).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : support JSX du composant purement présentatif.
+ * - `react-native` (`StyleSheet`, `useWindowDimensions`, `View`) : positionnement plein écran absolu (`StyleSheet.absoluteFill`),
+ *   calcul proportionnel des dimensions selon la taille de l'écran et ancrage des 4 coins.
+ * - `react-native-svg` (`Svg`, `G`, `Path`) : rendu vectoriel net à toute résolution des vagues et des rameaux feuillus.
+ * - `@/constants/theme` (`colors`) : couleurs botaniques officielles (`mint`, `forest`, `veryPaleGreen`, `lightGreen`).
  */
 
+// Support React pour le composant déclaratif JSX
 import React from 'react';
-// Dimensions de l'écran et conteneur de style
+// Dimensions de l'écran et conteneurs : `StyleSheet.absoluteFill` couvre tout l'écran en arrière-plan, `useWindowDimensions` dimensionne les vagues, `View` positionne les 4 coins
 import { StyleSheet, useWindowDimensions, View } from 'react-native';
-// Composants SVG pour tracer les courbes de Bézier vectorielles et les branches
+// Composants SVG vectoriels : `Svg` crée le canevas, `G` applique l'opacité filigrane globale et `Path` dessine vagues et feuilles à l'écran
 import Svg, { G, Path } from 'react-native-svg';
-// Charte de couleurs centralisée
+// Charte de couleurs centralisée : fournit `mint`, `forest`, `veryPaleGreen` et `lightGreen`
 import { colors } from '@/constants/theme';
 
 /**
@@ -30,9 +47,9 @@ export function BotanicalBackground() {
   // Mesure dynamique de la largeur et hauteur de l'écran pour un dimensionnement adaptatif
   const { width, height } = useWindowDimensions();
 
-  // Largeur proportionnelle des vagues (environ 52% de l'écran)
+  // Largeur proportionnelle des vagues (55% de l'écran, plafonnée à 260px pour rester confinée au coin)
   const waveWidth = Math.min(width * 0.55, 260);
-  // Hauteur proportionnelle des vagues (environ 28% de la hauteur totale)
+  // Hauteur proportionnelle des vagues (28% de la hauteur totale, plafonnée à 240px)
   const waveHeight = Math.min(height * 0.28, 240);
 
   return (
@@ -157,6 +174,7 @@ export function BotanicalBackground() {
   );
 }
 
+// Feuille de styles ancrant chacun des 4 motifs décoratifs aux coins de l'écran
 const styles = StyleSheet.create({
   // Alignement dans le coin supérieur gauche
   topLeftCorner: {

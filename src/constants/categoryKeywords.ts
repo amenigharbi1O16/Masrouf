@@ -1,18 +1,34 @@
 /**
  * FICHIER : src/constants/categoryKeywords.ts
  * IDENTIFIANT INVENTAIRE : FICHIER-057-KEYWORDS
- * MODULE : Dictionnaire Centralisé des Mots-Clés par Catégorie (FR, AR, Derja Tunisienne)
+ * MODULE : Dictionnaire Centralisé des Mots-Clés par Catégorie (FR, AR, Derja Tunisienne, EN)
  *
- * MISSION DU MODULE :
- * Fournir une source unique, modulaire et extensible de mots-clés sémantiques pour la
- * classification automatique des phrases vocales et des saisies libres :
- * 1. Couvre toutes les catégories officielles en Français, en Arabe littéraire et en Derja tunisienne.
- * 2. Facilement extensible : toute nouvelle règle ou terme dialectal s'ajoute ici sans impacter le code métier.
- * 3. Supporte la détection intelligente pour les catégories personnalisées créées par les utilisateurs.
- * 4. Détermine le niveau de certitude pour apposer la mention « à confirmer » si nécessaire.
+ * MISSION DU FICHIER :
+ *   Fournir une source unique, modulaire et extensible de mots-clés sémantiques ainsi que
+ *   l'algorithme `matchCategoryFromText` pour classer automatiquement les saisies vocales
+ *   et textuelles dans les catégories budgétaires de Masrouf :
+ *   1. Couvre toutes les catégories officielles en Français, Arabe littéraire, Derja tunisienne et Anglais.
+ *   2. Facilement extensible : toute nouvelle règle ou terme dialectal s'ajoute ici sans impacter le code métier.
+ *   3. Supporte la détection intelligente pour les catégories personnalisées créées par les utilisateurs.
+ *   4. Détermine le niveau de certitude (`isUncertain`, `confidence`) pour apposer la mention « à confirmer » si nécessaire.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Consommé directement par `src/utils/voiceParser.ts` afin d'associer chaque phrase dictée ou tapée
+ *   à la catégorie adéquate (Alimentation, Factures, Transport, Enfant, Dons, etc.).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT INTERFACE :
+ *   - Pré-sélectionne automatiquement la puce/catégorie correspondante dans la modale d'ajout vocal.
+ *   - Déclenche l'affichage du repère visuel « à confirmer » à l'écran lorsque `isUncertain === true`
+ *     pour inviter l'utilisateur à vérifier la catégorie suggérée.
+ *
+ * LIBRAIRIES ET MODULES UTILISÉS :
+ *   - `@/state/types` (`Category`) : structure des catégories actives, personnalisées et de type (`product`/`expense`).
+ *   - `@/utils/categoryMatching` (`findEnfantCategory`, `isChildrenCategory`) : détection fiable de la catégorie « Enfant » lors des allocations familiales.
  */
 
+// Type TypeScript `Category` décrivant chaque catégorie disponible (nom, type product/expense, statut active/isCustom)
 import type { Category } from '@/state/types';
+// Utilitaires métier identifiant de façon fiable la catégorie « Enfant » quel que soit son libellé traduit ou personnalisé
 import { findEnfantCategory, isChildrenCategory } from '@/utils/categoryMatching';
 
 /**
@@ -168,7 +184,15 @@ export const CATEGORY_KEYWORDS: Record<string, string[]> = {
 
 /**
  * MISSION DE LA FONCTION : matchCategoryFromText
- * Recherche la catégorie la plus pertinente pour un texte donné.
+ *   Recherche la catégorie la plus pertinente pour un texte donné parmi les catégories de l'utilisateur.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Applique une cascade de 5 niveaux de priorité (allocation Enfant -> correspondance exacte ->
+ *   dictionnaire multilingue `CATEGORY_KEYWORDS` -> mots d'une catégorie personnalisée -> repli probable).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Détermine la catégorie pré-remplie dans la fenêtre de confirmation vocale et indique s'il faut
+ *   afficher l'avertissement « à confirmer » lorsque la confiance est faible (`isUncertain: true`).
  *
  * RETOURNE :
  * - `category` : la catégorie trouvée ou la plus probable.
@@ -180,6 +204,7 @@ export function matchCategoryFromText(
   categories: Category[],
   isAllocation: boolean = false
 ): { category: Category | undefined; isUncertain: boolean; confidence: number } {
+  // Normalisation en minuscules et suppression des espaces périphériques
   const lower = text.toLowerCase().trim();
 
   // 1. Cas prioritaire : Si c'est une allocation parentale -> catégorie "Enfant"
@@ -192,6 +217,7 @@ export function matchCategoryFromText(
 
   // 2. Correspondance exacte ou partielle avec le nom d'une catégorie active (inclus catégories personnalisées)
   for (const cat of categories) {
+    // Ignore les catégories désactivées par l'utilisateur
     if (!cat.active) continue;
     const catNameLower = (typeof cat.name === 'string' ? cat.name : String(cat.name || '')).toLowerCase();
     if (lower.includes(catNameLower)) {
@@ -203,6 +229,7 @@ export function matchCategoryFromText(
   for (const [catName, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
     const foundKeyword = keywords.find((kw) => lower.includes(kw.toLowerCase()));
     if (foundKeyword) {
+      // Relie le groupe sémantique du dictionnaire à l'objet Category réel du profil utilisateur
       const matched = categories.find((c) => {
         const cLower = (typeof c.name === 'string' ? c.name : String(c.name || '')).toLowerCase();
         return cLower.includes(catName.toLowerCase()) || catName.toLowerCase().includes(cLower);
@@ -217,6 +244,7 @@ export function matchCategoryFromText(
   for (const cat of categories) {
     if (cat.isCustom && cat.active) {
       const cLower = (typeof cat.name === 'string' ? cat.name : String(cat.name || '')).toLowerCase();
+      // Découpe les mots d'au moins 3 lettres pour éviter les faux positifs sur des prépositions courtes
       const words = cLower.split(/\s+/).filter((w) => w.length >= 3);
       const matchedWord = words.find((w) => lower.includes(w));
       if (matchedWord) {
@@ -237,5 +265,6 @@ export function matchCategoryFromText(
     categories.find((c) => (typeof c.name === 'string' ? c.name : String(c.name || '')).toLowerCase().includes('autre')) ||
     categories[0];
 
+  // Retourne le repli avec score faible (0.30) et marquage d'incertitude
   return { category: fallback, isUncertain: true, confidence: 0.30 };
 }

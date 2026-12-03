@@ -5,15 +5,44 @@
  *
  * MISSION DU FICHIER :
  * Fournir au parent une vision analytique et consolidée des dépenses familiales :
- * 1. Définition et suivi du budget global mensuel du foyer.
- * 2. Répartition par catégorie de dépenses (Alimentation, Éducation, Enfants, Transport...).
- * 3. Ventilation des dépenses et allocations par membre de la famille.
- * 4. Indicateur de santé budgétaire et alertes de dépassement.
+ * 1. Définition et suivi du budget global mensuel du foyer (plafond unique synchronisé).
+ * 2. Répartition par catégorie de dépenses (Alimentation, Éducation, Enfant, Transport...).
+ * 3. Historique comparatif sur 6 mois des dépenses globales du Parent (achats + dépenses + allocations).
+ * 4. Suivi individuel et multi-mois de chaque enfant via `ChildrenBudgetAnalytics`.
+ * 5. Indicateurs de santé budgétaire et alertes de dépassement (global et par catégorie).
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Permet au Parent de piloter le plafond budgétaire mensuel du foyer, de détecter
+ * immédiatement les enveloppes dépassées en rouge corail, et d'analyser les tendances
+ * sur 6 mois tout en respectant la confidentialité des achats personnels des enfants.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Carte héro vert forêt affichant le « BUDGET DU MOIS », un bouton « Ajuster », la jauge
+ *   de progression (menthe ou rouge corail en cas de dépassement), le total dépensé, le reste
+ *   et un badge d'état (« Budget sous contrôle » ou « Attention : dépassement »).
+ * - Carte blanche d'incitation avec icône portefeuille si aucun budget n'est défini (`0`).
+ * - Liste des cartes de catégories avec barre colorée (`forest` < 80 %, `gold` 80-100 %,
+ *   `coral` > 100 %), pastille « Dépassement » et détail Consommé / Reste / Prévu.
+ * - Graphique `PillBarChart` d'évolution sur 6 mois du parent et du foyer.
+ * - Section `ChildrenBudgetAnalytics` comparant les allocations et consommations des enfants.
+ * - Fenêtre modale (bottom sheet) pour saisir et enregistrer le nouveau Budget du mois.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes crayon, alerte, coche, portefeuille et fermeture.
+ * - `expo-router` (`useRouter`) : retour vers les onglets principaux (`/(tabs)`).
+ * - `react` (`useMemo`, `useState`) : agrégations SQLite mémorisées et états de la modale budget.
+ * - `react-native` (`Alert`, `Modal`, `ScrollView`, `StyleSheet`, `Text`, `TouchableOpacity`, `View`) : UI et modale.
+ * - `@/components/Screen`, `@/components/ui`, `@/components/ChildrenBudgetAnalytics` : gabarit, graphiques et widgets.
+ * - `@/utils/analyticsHistory`, `@/utils/categoryMatching`, `@/utils/format`, `@/utils/i18n`, `@/state/store`, `@/constants/theme`.
  */
 
+// Icônes vectorielles Ionicons (crayon d'édition, triangle d'alerte, coche validation, portefeuille vide, croix)
 import { Ionicons } from '@expo/vector-icons';
+// Hook de navigation Expo Router permettant le retour vers `/(tabs)`
 import { useRouter } from 'expo-router';
+// Hooks React : `useMemo` mémorise les agrégations financières ; `useState` pilote la modale de budget
 import React, { useMemo, useState } from 'react';
+// Primitives React Native : alerte de confirmation, modale d'édition du budget, défilement, styles et éléments visuels
 import {
   Alert,
   Modal,
@@ -23,14 +52,23 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Gabarit de page standard Masrouf avec barre d'en-tête traduite et bouton retour
 import { Screen } from '@/components/Screen';
+// Composants UI atomiques : bannière erreur (`AlertBanner`), boutons (`Button`), surtitre (`Eyebrow`), champ (`Input`), graphique 6 mois (`PillBarChart`), titres (`SectionTitle`) et `Body`
 import { AlertBanner, Body, Button, Eyebrow, Input, PillBarChart, SectionTitle } from '@/components/ui';
+// Widget dédié affichant l'avancement budgétaire mensuel et l'historique comparatif de chaque enfant sans exposer ses achats
 import { ChildrenBudgetAnalytics } from '@/components/ChildrenBudgetAnalytics';
+// Utilitaire calculant les 6 derniers mois de dépenses consolidées du Parent (dépenses + achats + allocations)
 import { getParentTotalMonthlyHistory } from '@/utils/analyticsHistory';
+// Palette officielle (`forest`, `mint`, `coral`, `gold`, `warm`, `white`, `muted`, `border`, `gray`) et rayons (`radius`)
 import { colors, radius } from '@/constants/theme';
+// Store global fournissant `db`, l'utilisateur connecté `me`, `selectedBudget` et les actions `saveBudget` / `saveFamilyBudget`
 import { useStore } from '@/state/store';
+// Formateur monétaire officiel en Dinar Tunisien à 3 décimales (ex. `1,200.000 DT`)
 import { formatTND } from '@/utils/format';
+// Hook d'internationalisation fournissant `t()`, le booléen RTL `isRTL` et la langue active `langue` (`fr`/`ar`/`en`)
 import { useTranslation } from '@/utils/i18n';
+// Utilitaires fusionnant toutes les variantes de la catégorie « Enfant » sous le libellé canonique unique `CANONICAL_ENFANT_NAME`
 import {
   isChildrenCategory,
   findEnfantCategory,
@@ -38,11 +76,20 @@ import {
   CANONICAL_ENFANT_NAME,
 } from '@/utils/categoryMatching';
 
+/**
+ * MISSION DE L'ÉCRAN : FamilyBudgetAnalysesScreen
+ *   Centralise la configuration du Budget mensuel du foyer, la ventilation par catégorie
+ *   avec jauges de dépassement, la courbe historique du Parent et l'analyse budgétaire des Enfants.
+ */
 export default function FamilyBudgetAnalysesScreen() {
+  // Routeur Expo utilisé pour revenir vers l'écran principal `(tabs)`
   const router = useRouter();
+  // Base locale SQLite, profil Parent (`me`), budget sélectionné et actions de sauvegarde budgétaire
   const { db, me, selectedBudget, actions } = useStore();
+  // Outils de traduction, sens droite-à-gauche et langue active (pour libellés du graphique)
   const { t, isRTL, langue } = useTranslation();
 
+  // Bornes calendaires du mois civil courant (`AAAA-MM-01` à `AAAA-MM-dernierJour`)
   const now = new Date();
   const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
   const y = now.getFullYear();
@@ -51,13 +98,13 @@ export default function FamilyBudgetAnalysesScreen() {
   const startOfMonth = `${currentMonthKey}-01`;
   const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
-  // Modal de modification du Budget du mois
+  // États de la fenêtre modale d'édition du Budget mensuel du foyer
   const [budgetModal, setBudgetModal] = useState(false);
   const [budgetAmount, setBudgetAmount] = useState('');
   const [budgetBusy, setBudgetBusy] = useState(false);
   const [budgetError, setBudgetError] = useState('');
 
-  // Enfants rattachés au parent
+  // Enfants rattachés au Parent connecté (par `parentId` ou même `familyId`)
   const childrenList = db.users.filter(
     (u) => u.role === 'child' && (u.parentId === me?.id || u.familyId === me?.familyId)
   );
@@ -68,14 +115,14 @@ export default function FamilyBudgetAnalysesScreen() {
     db.budgets.find((b) => b.userId === me?.id && b.start.slice(0, 7) === currentMonthKey) ||
     db.budgets.find((b) => b.userId === me?.id);
 
-  // Budget familial du mois courant
+  // Budget familial du mois courant (table `family_budgets`)
   const familyBudget = db.familyBudgets.find(
     (b) => b.parentId === me?.id && (b.month === currentMonthKey || b.start === startOfMonth)
   );
   // Montant du Budget du mois : garanti unique et identique sur toutes les pages
   const totalBudgeted = activeUserBudget?.total ?? familyBudget?.totalBudget ?? familyBudget?.total ?? 0;
 
-  // Dépenses du parent (achats + dépenses directes + argent donné aux enfants dans la catégorie Enfants)
+  // Dépenses du parent (achats + dépenses directes + argent donné aux enfants dans la catégorie Enfant)
   const parentSpent = useMemo(() => {
     if (!me) return 0;
     // Somme des dépenses directes du parent (incluant les allocations aux enfants)
@@ -103,22 +150,24 @@ export default function FamilyBudgetAnalysesScreen() {
 
   // Total dépensé unique (sans double comptage de l'argent donné aux enfants)
   const totalSpent = parentSpent;
-  // Pourcentage consommé (0 si aucun budget)
+  // Pourcentage consommé plafonné à 100 % pour la largeur visuelle de la jauge (0 si aucun budget)
   const percentUsed = totalBudgeted > 0 ? Math.min(Math.round((totalSpent / totalBudgeted) * 100), 100) : 0;
-  // Reste du Budget du mois
+  // Reste du Budget du mois (borné à 0 minimum)
   const remaining = totalBudgeted > 0 ? Math.max(totalBudgeted - totalSpent, 0) : 0;
-  // Dépassement budgétaire autorisé mais signalé
+  // Drapeau de dépassement budgétaire : déclenche l'affichage en rouge corail et l'alerte
   const isOverBudget = totalBudgeted > 0 && totalSpent > totalBudgeted;
 
   // Répartition par catégorie des dépenses du Budget du mois avec consommation exacte de chaque enveloppe
   const categoryStats = useMemo(() => {
     const map: Record<string, number> = {};
+    // Cumul des dépenses directes du mois regroupées par catégorie (fusion canonique pour « Enfant »)
     for (const exp of db.expenses.filter((e) => e.userId === me?.id && e.date >= startOfMonth && e.date <= endOfMonth)) {
       const cat = db.categories.find((c) => c.id === exp.categoryId);
       const isEnf = isChildrenCategory(cat) || isChildrenCategory(exp.categoryId);
       const name = isEnf ? CANONICAL_ENFANT_NAME : (cat?.name || 'Autres');
       map[name] = (map[name] || 0) + exp.amount;
     }
+    // Cumul des achats de produits du mois regroupés via la catégorie de leur produit
     for (const pur of db.purchases.filter((p) => p.userId === me?.id && p.date >= startOfMonth && p.date <= endOfMonth)) {
       const prod = db.products.find((pr) => pr.id === pur.productId);
       const cat = db.categories.find((c) => c.id === prod?.categoryId);
@@ -127,10 +176,10 @@ export default function FamilyBudgetAnalysesScreen() {
       map[name] = (map[name] || 0) + pur.price;
     }
 
-    // Récupérer toutes les allocations de la période active
+    // Récupérer toutes les allocations d'enveloppes de la période active
     const allocs = activeUserBudget?.allocations || familyBudget?.allocations || {};
 
-    // Inclure aussi toutes les catégories ayant une enveloppe allouée dans le budget actif
+    // Inclure aussi toutes les catégories ayant une enveloppe allouée dans le budget actif même à 0 DT dépensé
     for (const [catId, allocVal] of Object.entries(allocs)) {
       if ((allocVal ?? 0) > 0) {
         const cat = db.categories.find((c) => c.id === catId);
@@ -142,6 +191,7 @@ export default function FamilyBudgetAnalysesScreen() {
       }
     }
 
+    // Transformation de la table agrégée en liste triée avec calculs prévu / consommé / reliquat / part
     return Object.entries(map).map(([name, amount]) => {
       const isThisEnfant = isChildrenCategory(name);
       let plannedAmount = 0;
@@ -163,7 +213,7 @@ export default function FamilyBudgetAnalysesScreen() {
       // Pourcentage planifié dans le budget total du mois
       const plannedPct = totalBudgeted > 0 ? Math.round((plannedAmount / totalBudgeted) * 100) : 0;
 
-      // Pourcentage exact consommé de l'enveloppe allouée
+      // Pourcentage exact consommé de l'enveloppe allouée (arrondi à 1 décimale)
       const consumedPct = plannedAmount > 0
         ? Math.round((amount / plannedAmount) * 1000) / 10
         : 0;
@@ -184,12 +234,13 @@ export default function FamilyBudgetAnalysesScreen() {
         shareOfTotal,
       };
     }).sort((a, b) => {
+      // Tri décroissant par montant dépensé, puis par enveloppe planifiée
       if (b.amount !== a.amount) return b.amount - a.amount;
       return b.plannedAmount - a.plannedAmount;
     });
   }, [db.expenses, db.purchases, db.categories, db.products, me, totalSpent, totalBudgeted, activeUserBudget, familyBudget, startOfMonth, endOfMonth]);
 
-  // Progression budgétaire individuelle de chaque enfant (alloué, dépensé, restant, %)
+  // Progression budgétaire individuelle mémorisée de chaque enfant (alloué, dépensé, restant, %)
   const childrenBudgetProgress = useMemo(() => {
     return childrenList.map((ch) => {
       const chBudget = db.budgets.find((b) => b.userId === ch.id && b.start === startOfMonth);
@@ -213,15 +264,28 @@ export default function FamilyBudgetAnalysesScreen() {
     });
   }, [childrenList, db.budgets, db.expenses, db.purchases, startOfMonth, endOfMonth]);
 
-  // Ouverture du modal de saisie du Budget du mois
+  /**
+   * MISSION DE LA FONCTION : handleOpenBudgetModal
+   *   Ouvre la fenêtre modale d'ajustement du plafond budgétaire mensuel du Parent
+   *   pré-remplie avec le montant actuel (`totalBudgeted`).
+   */
   const handleOpenBudgetModal = () => {
+    // Pré-remplissage du champ TND si un budget existe déjà (> 0)
     setBudgetAmount(totalBudgeted > 0 ? String(totalBudgeted) : '');
+    // Nettoyage d'éventuelles erreurs précédentes
     setBudgetError('');
+    // Affichage de la modale bottom sheet
     setBudgetModal(true);
   };
 
-  // Enregistrement du Budget du mois dans SQLite (synchronisé sur l'ensemble des pages)
+  /**
+   * MISSION DE LA FONCTION : handleSaveBudget
+   *   Valide le montant saisi (> 0) puis synchronise simultanément le budget personnel du Parent
+   *   (`actions.saveBudget`) et l'enregistrement familial mensuel (`actions.saveFamilyBudget`)
+   *   afin que l'Accueil, le Calendrier et les Analyses affichent tous le même plafond.
+   */
   const handleSaveBudget = async () => {
+    // Normalisation virgule -> point et vérification numérique stricte (> 0)
     const numGlobal = parseFloat(budgetAmount.replace(',', '.'));
     if (isNaN(numGlobal) || numGlobal <= 0) {
       setBudgetError('Veuillez entrer un montant valide supérieur à 0.');
@@ -253,25 +317,30 @@ export default function FamilyBudgetAnalysesScreen() {
 
     setBudgetBusy(false);
     setBudgetModal(false);
+    // Boîte de dialogue native confirmant la mise à jour du plafond mensuel
     Alert.alert('Succès', 'Budget du mois mis à jour avec succès.');
   };
 
   return (
+    // Gabarit d'écran principal avec titre traduit et bouton retour vers les onglets `(tabs)`
     <Screen
       title={t('budgets_analyses')}
       back
       onBack={() => router.replace('/(tabs)')}
     >
+      {/* Zone défilable regroupant jauge globale, catégories, graphique 6 mois et suivi enfants */}
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.container}
       >
+        {/* Surtitre contextuel aligné selon le sens de lecture */}
         <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
           ANALYTIQUE & CONTRÔLE BUDGÉTAIRE
         </Eyebrow>
 
-        {/* CARTE DE JAUGE BUDGÉTAIRE MENSUELLE */}
+        {/* CARTE DE JAUGE BUDGÉTAIRE MENSUELLE : fond vert forêt, montant global, barre et badge d'état */}
         <View style={styles.budgetHeroCard}>
+          {/* En-tête de la carte héro : mois + montant à gauche, bouton « Ajuster » à droite */}
           <View
             style={[
               styles.budgetHeroHeader,
@@ -287,6 +356,7 @@ export default function FamilyBudgetAnalysesScreen() {
               </Text>
             </View>
 
+            {/* Bouton translucide vert menthe ouvrant la modale de modification du budget */}
             <TouchableOpacity
               style={styles.editBudgetBtn}
               onPress={handleOpenBudgetModal}
@@ -297,7 +367,7 @@ export default function FamilyBudgetAnalysesScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Barre de progression */}
+          {/* Barre de progression horizontale : remplissage menthe normal ou rouge corail si dépassé */}
           <View style={styles.progressBarTrack}>
             <View
               style={[
@@ -308,6 +378,7 @@ export default function FamilyBudgetAnalysesScreen() {
             />
           </View>
 
+          {/* Ligne de légende sous la jauge : montant dépensé (%) vs reste ou dépassement */}
           <View style={styles.budgetLegendRow}>
             <Text style={styles.legendSpent}>
               Dépensé : {formatTND(totalSpent)} ({percentUsed}%)
@@ -319,6 +390,7 @@ export default function FamilyBudgetAnalysesScreen() {
             </Text>
           </View>
 
+          {/* Badge récapitulatif : bannière rouge si dépassement, bannière menthe si sous contrôle */}
           {isOverBudget ? (
             <View style={styles.budgetAlertBadge}>
               <Ionicons name="warning" size={16} color={colors.coral} />
@@ -336,7 +408,7 @@ export default function FamilyBudgetAnalysesScreen() {
           )}
         </View>
 
-        {/* Message clair et bouton lorsque aucun budget n'a été saisi (commence à 0) */}
+        {/* Carte d'incitation affichée uniquement si aucun budget mensuel n'a encore été défini (total = 0) */}
         {totalBudgeted === 0 && (
           <View
             style={{
@@ -358,6 +430,7 @@ export default function FamilyBudgetAnalysesScreen() {
                 ? 'حدد ميزانية الشهر لتتبع النفقات وإدارة مصروف الأبناء.'
                 : 'Fixez votre Budget du mois pour suivre vos dépenses et allouer l’argent de vos enfants.'}
             </Text>
+            {/* Bouton principal ouvrant la modale de définition du budget mensuel */}
             <Button
               label={isRTL ? 'تحديد ميزانية الشهر' : 'Définir le budget du mois'}
               onPress={handleOpenBudgetModal}
@@ -365,11 +438,12 @@ export default function FamilyBudgetAnalysesScreen() {
           </View>
         )}
 
-        {/* RÉPARTITION PAR CATÉGORIE */}
+        {/* RÉPARTITION PAR CATÉGORIE : cartes détaillant consommation, reste et enveloppe prévue */}
         <View style={styles.sectionWrap}>
           <SectionTitle>Dépenses par catégorie</SectionTitle>
 
           {categoryStats.length === 0 ? (
+            // État vide si aucune dépense ni enveloppe allouée ce mois-ci
             <View style={styles.emptyCard}>
               <Text style={styles.emptyText}>
                 Aucune transaction enregistrée pour ce mois-ci.
@@ -378,11 +452,13 @@ export default function FamilyBudgetAnalysesScreen() {
           ) : (
             <View style={{ gap: 10 }}>
               {categoryStats.map((cat, idx) => {
+                // Drapeau de dépassement de l'enveloppe spécifique de la catégorie
                 const isCatExceeded = cat.plannedAmount > 0 && cat.amount > cat.plannedAmount;
+                // Montant exact du dépassement de la catégorie
                 const catOverAmount = cat.plannedAmount > 0 ? Math.max(0, cat.amount - cat.plannedAmount) : 0;
                 const hasBudget = cat.plannedAmount > 0;
 
-                // Progression de la jauge : proportionnelle au budget alloué de l'enveloppe
+                // Progression de la jauge : proportionnelle au budget alloué de l'enveloppe (ou part des dépenses si hors budget)
                 const progressFillPct = hasBudget
                   ? Math.min(100, Math.max(0, cat.consumedPct))
                   : Math.min(100, Math.max(0, cat.shareOfTotal));
@@ -396,6 +472,7 @@ export default function FamilyBudgetAnalysesScreen() {
                     : colors.forest;
 
                 return (
+                  // Carte catégorie (bordure rouge corail et fond rosé léger `#FFF5F5` si dépassée)
                   <View
                     key={idx}
                     style={[
@@ -403,6 +480,7 @@ export default function FamilyBudgetAnalysesScreen() {
                       isCatExceeded && { borderColor: colors.coral, backgroundColor: '#FFF5F5' },
                     ]}
                   >
+                    {/* Ligne supérieure : nom de catégorie (+ pastille rouge « Dépassement » si dépassée) et montant dépensé */}
                     <View style={styles.catHeader}>
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <Text style={[styles.catName, isCatExceeded && { color: colors.coral }]}>
@@ -434,7 +512,7 @@ export default function FamilyBudgetAnalysesScreen() {
                       />
                     </View>
 
-                    {/* Informations comparatives précises : Consommé vs Prévu */}
+                    {/* Informations comparatives précises : Consommé / Reste à gauche vs Prévu (%) à droite */}
                     <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 4 }}>
                       {isCatExceeded ? (
                         <Text style={[styles.catPct, { color: colors.coral, fontWeight: '700' }]}>
@@ -473,7 +551,7 @@ export default function FamilyBudgetAnalysesScreen() {
           )}
         </View>
 
-        {/* COMPARAISON MENSUELLE DES DÉPENSES GLOBALES DU PARENT (PILL BAR CHART) */}
+        {/* COMPARAISON MENSUELLE DES DÉPENSES GLOBALES DU PARENT (PILL BAR CHART SUR 6 MOIS) */}
         <View style={styles.sectionWrap}>
           <SectionTitle>
             {isRTL
@@ -485,6 +563,7 @@ export default function FamilyBudgetAnalysesScreen() {
               ? 'مقارنة إجمالي النفقات والمشتريات والمبالغ المخصصة للأبناء خلال الـ 6 أشهر الماضية'
               : 'Graphique comparatif des achats, dépenses directes et montants alloués aux enfants.'}
           </Text>
+          {/* Histogramme interactif à capsules arrondies permettant d'inspecter chaque mois au toucher */}
           <PillBarChart
             title={
               isRTL
@@ -505,7 +584,7 @@ export default function FamilyBudgetAnalysesScreen() {
           />
         </View>
 
-        {/* ALLOCATIONS & PROGRESSION DES ENFANTS AVEC HISTORIQUE MULTI-MOIS */}
+        {/* ALLOCATIONS & PROGRESSION DES ENFANTS AVEC HISTORIQUE MULTI-MOIS (CONFIDENTIALITÉ PRÉSERVÉE) */}
         <View style={styles.sectionWrap}>
           <ChildrenBudgetAnalytics
             childrenList={childrenList}
@@ -515,15 +594,18 @@ export default function FamilyBudgetAnalysesScreen() {
         </View>
       </ScrollView>
 
-      {/* MODAL AJUSTER LE BUDGET DU MOIS */}
+      {/* MODAL ÉDITION BUDGET FAMILIAL : bottom sheet pour fixer ou ajuster le Budget du mois */}
       <Modal
         visible={budgetModal}
         transparent
         animationType="slide"
         onRequestClose={() => setBudgetModal(false)}
       >
+        {/* Fond sombre semi-transparent fermant visuellement l'arrière-plan */}
         <View style={styles.backdrop}>
+          {/* Feuille blanche inférieure arrondie en haut */}
           <View style={styles.sheet}>
+            {/* En-tête de la modale : titre, mois cible et bouton croix */}
             <View style={styles.modalHeader}>
               <View>
                 <Text style={styles.modalTitle}>
@@ -541,10 +623,12 @@ export default function FamilyBudgetAnalysesScreen() {
               </TouchableOpacity>
             </View>
 
+            {/* Bannière d'erreur rouge affichée si le montant saisi est invalide (<= 0 ou NaN) */}
             {budgetError ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={budgetError} />
             ) : null}
 
+            {/* Champ de saisie numérique décimal du plafond mensuel en Dinars Tunisiens */}
             <Input
               label="Budget du mois (TND)"
               value={budgetAmount}
@@ -557,6 +641,7 @@ export default function FamilyBudgetAnalysesScreen() {
               autoFocus
             />
 
+            {/* Boutons Enregistrer (avec indicateur de chargement) et Annuler */}
             <View style={styles.modalBtnGroup}>
               <Button
                 label="Enregistrer le budget du mois"
@@ -576,10 +661,15 @@ export default function FamilyBudgetAnalysesScreen() {
   );
 }
 
+// ============================================================================
+// FEUILLE DE STYLES : CARTE HÉRO BUDGET, CATÉGORIES, ENFANTS ET MODALE
+// ============================================================================
 const styles = StyleSheet.create({
+  // Marge inférieure de la zone défilable
   container: {
     paddingBottom: 40,
   },
+  // Carte héro vert forêt affichant le plafond budgétaire mensuel et sa jauge
   budgetHeroCard: {
     backgroundColor: colors.forest,
     borderRadius: 22,
@@ -608,6 +698,7 @@ const styles = StyleSheet.create({
     color: colors.white,
     marginTop: 4,
   },
+  // Bouton pilule translucide pour ouvrir la modale d'ajustement du budget
   editBudgetBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -622,6 +713,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
   },
+  // Piste et remplissage de la jauge principale
   progressBarTrack: {
     height: 10,
     borderRadius: 5,
@@ -650,6 +742,7 @@ const styles = StyleSheet.create({
     color: colors.mint,
     fontWeight: '700',
   },
+  // Badges d'état budgétaire (alerte corail vs contrôle vert menthe)
   budgetAlertBadge: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -695,6 +788,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.gray,
   },
+  // Carte individuelle d'une catégorie avec barre de progression
   categoryRow: {
     backgroundColor: colors.white,
     borderRadius: 14,
@@ -801,6 +895,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.warm,
     overflow: 'hidden',
   },
+  // Fond sombre et feuille inférieure de la modale de modification du budget
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0, 0, 0, 0.45)',
@@ -841,6 +936,7 @@ const styles = StyleSheet.create({
     gap: 10,
     marginTop: 14,
   },
+  // Pastille rouge signalant le dépassement d'une enveloppe de catégorie
   catExceededPill: {
     backgroundColor: '#FEE2E2',
     paddingHorizontal: 6,

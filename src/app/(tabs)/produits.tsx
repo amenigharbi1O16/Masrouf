@@ -3,43 +3,66 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-014
  * ÉCRAN : ECRAN-TAB-02 (Catalogue des Produits Achetés et Essentiels du Quotidien)
  *
- * RÔLE DU COMPOSANT :
- * Présente le répertoire personnel des produits suivis par l'utilisateur connecté :
- * - Recherche instantanée par nom ou marque avec champ stylisé en carte blanche
- * - Filtrage par catégorie produit via des filtres horizontaux
- * - Tri alphabétique direct (A–Z ou Z–A)
- * - Liste des cartes produits avec vignette vert menthe, nom et ligne "Catégorie · Unité · Prix DT"
- * - Consultation de la fiche détaillée d'un produit (`/produit/[id]`) au clic
- * - Gestion de l'état vide avec un seul bouton clair "Ajouter un produit acheté" et la barre de recherche
+ * MISSION DU FICHIER :
+ *   Offrir un répertoire personnel de tous les articles physiques suivis et achetés par
+ *   l'utilisateur connecté (`user`, `parent` ou `child`), avec recherche dynamique dès le
+ *   premier caractère, filtrage par catégorie produit, tri alphabétique et accès au détail
+ *   et historique de prix de chaque produit.
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * En-tête standard, surtitre 'VOS ESSENTIELS DU QUOTIDIEN', carte blanche de recherche,
- * barre récapitulative du nombre de produits et bouton de tri, cartes produits blanches et bouton vert forêt.
+ * RÔLE DU COMPOSANT :
+ *   Présente le répertoire personnel des produits suivis par l'utilisateur connecté :
+ *   - Recherche instantanée par nom ou marque avec champ stylisé en carte blanche
+ *   - Filtrage par catégorie produit via des filtres horizontaux
+ *   - Tri alphabétique direct (A–Z ou Z–A)
+ *   - Liste des cartes produits avec vignette vert menthe, nom et ligne "Catégorie · Unité · Prix DT"
+ *   - Consultation de la fiche détaillée d'un produit (`/produit/[id]`) au clic
+ *   - Gestion de l'état vide avec un seul bouton clair "Ajouter un produit acheté" et la barre de recherche
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Aide l'utilisateur à retrouver rapidement ses articles du quotidien, suivre l'évolution
+ *   de leur dernier prix unitaire en DT et vérifier qu'une période budgétaire est active avant
+ *   d'enregistrer un nouvel achat.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ *   - En-tête standard Masrouf avec titre « Produits ».
+ *   - Cartouche vert menthe de la période active (si sélectionnée) avec lien « Changer › ».
+ *   - Bannière d'avertissement dorée + bouton « Définir période et budget » si aucun budget n'est défini.
+ *   - Surtitre « VOS ESSENTIELS DU QUOTIDIEN » et carte blanche de recherche par nom ou marque.
+ *   - Ligne horizontale défilable des filtres de catégories séparés par des points `·`.
+ *   - Barre compteur du nombre de produits trouvés + bouton de tri « Nom (A–Z) / (Z–A) ».
+ *   - Cartes blanches `ProductCard` cliquables (ou écran vide pédagogique `EmptyState`).
+ *   - Note explicative `Hint` et bouton principal vert « ＋ Ajouter un produit » en bas de page.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ *   - `expo-router` (`useRouter`) : redirection vers `/budget-mois`, `/calendrier`, `/nouveau-produit`, `/produit/[id]`.
+ *   - `react` (`useMemo`, `useState`) & `react-native` (`Pressable`, `ScrollView`, `StyleSheet`, `Text`, `View`).
+ *   - Composants Masrouf : `Screen`, `ProductCard`, `AlertBanner`, `Button`, `EmptyState`, `Eyebrow`, `Hint`, `Input`.
+ *   - Store & utilitaires : `useStore`, `categoryName`, `productPurchases`, `unitOf`, `fmtRange`, `useTranslation`, `colors`, `radius`.
  */
 
-// Outil de routage Expo Router
+// Outil de routage Expo Router permettant d'ouvrir le calendrier, le formulaire d'achat, le budget ou la fiche produit
 import { useRouter } from 'expo-router';
-// Hooks d'état et de mémorisation React
+// Hooks d'état local (recherche, catégorie active, ordre de tri) et de mémorisation React (déduplication et filtrage performants)
 import React, { useMemo, useState } from 'react';
-// Composants de mise en page et interactions tactiles React Native
+// Composants React Native : zones cliquables (filtres/tri/lien période), barre de filtres horizontale défilable (`ScrollView`), styles et textes/conteneurs
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-// Carte visuelle d'un produit avec catégorie, unité et dernier prix
+// Carte visuelle blanche d'un produit affichant miniature, nom, catégorie traduite, unité et dernier prix unitaire en DT
 import { ProductCard } from '@/components/Cards';
-// Conteneur d'écran avec tiroir latéral et marges de sécurité
+// Conteneur d'écran standard avec barre d'en-tête, menu tiroir latéral et marges de sécurité
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : bannière d'alerte budget (`AlertBanner`), bouton vert (`Button`), état vide (`EmptyState`), surtitre (`Eyebrow`), note (`Hint`) et champ recherche (`Input`)
 import { AlertBanner, Button, EmptyState, Eyebrow, Hint, Input } from '@/components/ui';
-// Constantes de thème officielles
+// Constantes de thème officielles (vert forêt, vert institutionnel, texte atténué, arrondis)
 import { colors, radius } from '@/constants/theme';
-// Sélecteurs de calcul financier SQLite (nom de catégorie, achats associés, unité de mesure)
+// Sélecteurs de calcul financier SQLite : nom brut de catégorie, achats d'un produit et prix unitaire effectif
 import { categoryName, productPurchases, unitOf } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite (base `db`, profil `me`, période sélectionnée `selectedBudget`)
 import { useStore } from '@/state/store';
-// Type métier TypeScript d'un produit
+// Type métier TypeScript décrivant la structure d'un produit enregistré
 import type { Product } from '@/state/types';
-// Formatage de date de période
+// Formatage localisé d'un intervalle de dates pour afficher la période active dans le bandeau supérieur
 import { fmtRange } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation (FR/EN/AR), traduction dynamique des catégories et détection du sens d'écriture RTL
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -149,9 +172,9 @@ export default function ProductsScreen() {
   }, [mine, q, cat, asc, db, traduireCategorie]);
 
   return (
-    // Conteneur Screen standardisé avec titre traduit
+    // Conteneur Screen standardisé avec titre traduit "Produits"
     <Screen title={t('produits')}>
-      {/* Période de référence centrale active associée au catalogue */}
+      {/* Bandeau vert menthe affichant la période budgétaire active et un lien rapide vers le Calendrier */}
       {selectedBudget && (
         <View
           style={{
@@ -166,9 +189,11 @@ export default function ProductsScreen() {
             borderColor: '#CDE5DB',
           }}
         >
+          {/* Libellé de la période sélectionnée (dates début - fin) */}
           <Text style={{ fontSize: 12, color: colors.forest, fontWeight: '600' }}>
             {t('periode_active')} : {fmtRange(selectedBudget.start, selectedBudget.end, langue)}
           </Text>
+          {/* Bouton discret redirigeant vers l'onglet Calendrier pour changer de période */}
           <Pressable onPress={() => router.push('/(tabs)/calendrier')} hitSlop={6} accessibilityRole="button">
             <Text style={{ fontSize: 12, color: colors.green, fontWeight: '600' }}>
               {t('changer_periode')} {isRTL ? '‹' : '›'}
@@ -177,7 +202,7 @@ export default function ProductsScreen() {
         </View>
       )}
 
-      {/* Message explicatif clair si aucune période n'est sélectionnée ou aucun budget alloué */}
+      {/* Avertissement doré + bouton secondaire affiché lorsqu'aucune période budgétaire avec montant > 0 n'est définie */}
       {!hasBudget && (
         <View style={{ gap: 8, marginVertical: 6 }}>
           <AlertBanner
@@ -193,12 +218,12 @@ export default function ProductsScreen() {
         </View>
       )}
 
-      {/* Surtitre : VOS ESSENTIELS DU QUOTIDIEN */}
+      {/* Surtitre en capitales : VOS ESSENTIELS DU QUOTIDIEN (alignement RTL/LTR) */}
       <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('vos_essentiels_du_quotidien')}
       </Eyebrow>
 
-      {/* Carte blanche du champ de recherche par nom ou marque */}
+      {/* Carte blanche du champ de recherche filtrant dynamiquement sur le nom, la marque et la catégorie */}
       <Input
         label={t('rechercher_produits')}
         value={q}
@@ -326,12 +351,12 @@ export default function ProductsScreen() {
         {t('categories_produits_seules')}
       </Hint>
 
-      {/* Bouton d'action principal vert sombre : Ajouter un produit (bloqué si aucune période et budget alloué) */}
+      {/* Bouton d'action principal vert sombre : "＋ Ajouter un produit" (désactivé tant qu'aucune période avec budget n'est définie) */}
       {mine.length > 0 && (
         <Button
           // Libellé avec un seul signe plus et nom traduit
           label={`＋ ${t('ajouter_produit')}`}
-          // Redirection vers le formulaire d'ajout avec protection
+          // Redirection vers le formulaire d'ajout avec protection si aucun budget n'existe
           onPress={() => {
             if (!hasBudget) {
               router.push('/budget-mois');
@@ -349,7 +374,9 @@ export default function ProductsScreen() {
   );
 }
 
-// Feuilles de styles du catalogue produits
+// ============================================================================
+// FEUILLES DE STYLES DU CATALOGUE PRODUITS (`StyleSheet.create`)
+// ============================================================================
 const styles = StyleSheet.create({
   // Rangée défilable de liens horizontaux de filtrage par catégorie
   filterRow: {

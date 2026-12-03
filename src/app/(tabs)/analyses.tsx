@@ -3,16 +3,44 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-013
  * ÉCRAN : ECRAN-TAB-04 (Tableau de Bord Financier & Analyses Ciblées)
  *
+ * MISSION DU FICHIER :
+ *   Fournir une vue analytique complète, temps réel et multi-rôles (`user`, `parent`/`admin`,
+ *   `child`) calculée uniquement depuis les données locales SQLite (aucun jeu de données fictif),
+ *   en combinant synthèse budgétaire, diagnostic automatique, comparatif historique sur 6 mois,
+ *   ventilation par catégorie, projection de fin de période et suivi parental confidentiel.
+ *
  * RÔLE DU COMPOSANT :
- * Tableau de bord financier moderne, épuré et professionnel de Masrouf, structuré
- * rigoureusement selon les 7 sections ordonnées de la spécification :
- * 1. Carte de synthèse budgétaire vert forêt (total, consommé, restant, % ; rouge si dépassé).
- * 2. Conclusion financière automatique et recommandation personnalisée basée sur l'état réel.
- * 3. Comparaison temporelle visuelle avec la période précédente de même durée.
- * 4. Graphique de consommation du budget avec jauge et seuil maximal.
- * 5. Graphique de consommation par catégorie classé du PLUS FAIBLE au PLUS FORT pourcentage.
- * 6. Analyse du rythme de dépenses quotidien avec projection et durabilité.
- * 7. Catégorie nécessitant le plus d'attention (ou message positif si tout est maîtrisé).
+ *   Tableau de bord financier moderne, épuré et professionnel de Masrouf, structuré
+ *   rigoureusement selon les 7 sections ordonnées de la spécification + le module Parent (section 8) :
+ *   1. Carte de synthèse budgétaire vert forêt (total, consommé, restant, % ; rouge si dépassé).
+ *   2. Conclusion financière automatique et recommandation personnalisée basée sur l'état réel.
+ *   3. Comparaison temporelle visuelle avec la période précédente de même durée.
+ *   4. Graphique de consommation du budget (jauge horizontale + histogramme `PillBarChart` sur 6 mois adapté au rôle).
+ *   5. Graphique de consommation par catégorie classé du PLUS FAIBLE au PLUS FORT pourcentage.
+ *   6. Analyse du rythme de dépenses quotidien avec projection et durabilité.
+ *   7. Catégorie nécessitant le plus d'attention (ou message positif si tout est maîtrisé).
+ *   8. Suivi analytique du budget des enfants (`ChildrenBudgetAnalytics`) réservé au profil Parent.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Transforme les achats et dépenses bruts en indicateurs compréhensibles (taux d'épuisement,
+ *   tendance vs période précédente, rythme journalier en DT/jour, poste critique) et adapte
+ *   les graphiques multi-mois à la réalité de chaque profil (Parent foyer, Enfant, ou Utilisateur).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   - Bouton sélecteur de période en haut redirigeant vers l'onglet Calendrier.
+ *   - Carte sombre vert forêt récapitulative, carte blanche de conclusion/recommandation,
+ *     carte de comparaison temporelle avec badge d'économie ou de hausse.
+ *   - Jauge budgétaire globale colorée (vert / or / corail) suivie du graphique à capsules
+ *     `PillBarChart` sur 6 mois spécifique au rôle (`Parent`, `Enfant` ou `Utilisateur`).
+ *   - Liste ordonnée des cartes de consommation par catégorie, bloc rythme quotidien avec
+ *     projection, carte d'alerte (ou de félicitation) sur la catégorie prioritaire, et enfin
+ *     le panneau analytique des enfants pour le Parent.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ *   - `@expo/vector-icons` (`Ionicons`), `expo-router` (`useRouter`), `react` (`useMemo`), `react-native` (`Pressable`, `StyleSheet`, `Text`, `View`).
+ *   - Composants Masrouf : `Screen`, `EmptyState`, `PillBarChart`, `SectionTitle`, `ChildrenBudgetAnalytics`.
+ *   - Store & sélecteurs : `useStore`, `categoryName`, `inRange`, `previousWindow`, `userTxns`.
+ *   - Utilitaires : `analyticsHistory`, `categoryMatching`, `categoryIcons`, `format`, `i18n`, `theme`.
  *
  * Toutes les données proviennent exclusivement des tables SQLite locales réelles (zéro mock, zéro hardcodage).
  */
@@ -21,74 +49,86 @@
 // IMPORTS ET DÉPENDANCES TECHNIQUES
 // ============================================================================
 
-// Icônes vectorielles IonIcons pour la signalétique visuelle (étoiles, ampoules, jauges, calendriers)
+// Icônes vectorielles IonIcons affichées à l'écran : calendrier, étincelles, ampoule, flèches tendance, catégories, coche et alerte
 import { Ionicons } from '@expo/vector-icons';
-// Routeur de navigation déclaratif d'Expo Router pour les redirections
+// Routeur de navigation déclaratif d'Expo Router pour ouvrir le Calendrier (changer de période) ou la création de budget
 import { useRouter } from 'expo-router';
-// React core et hook de mémoïsation pour optimiser les calculs d'agrégation financière
+// React core et hook de mémoïsation pour optimiser les calculs d'agrégation financière sur les transactions et historiques 6 mois
 import React, { useMemo } from 'react';
-// Composants primitifs d'interface utilisateur React Native
+// Composants primitifs d'interface utilisateur React Native : sélecteur cliquable (`Pressable`), mise en page (`View`), textes (`Text`) et styles (`StyleSheet`)
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-// Conteneur d'écran standardisé avec barre d'état et marges de sécurité
+// Conteneur d'écran standardisé Masrouf affichant l'en-tête « Analyses », le tiroir latéral et le défilement sécurisé
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'état vide (sans budget) et de titres de section
+// Composants atomiques d'interface : état vide sans budget (`EmptyState`), graphique en barres capsules (`PillBarChart`) et titres (`SectionTitle`)
 import { EmptyState, PillBarChart, SectionTitle } from '@/components/ui';
+// Widget analytique réservé au profil Parent affichant les budgets mensuels et histogrammes de ses enfants (sans exposer leurs achats)
 import { ChildrenBudgetAnalytics } from '@/components/ChildrenBudgetAnalytics';
+// Fonctions calculant l'historique réel sur 6 mois pour alimenter le `PillBarChart` selon chaque rôle (Enfant, Parent+Foyer, Utilisateur)
 import {
   getChildMonthlyHistory,
   getParentTotalMonthlyHistory,
   getUserMonthlyHistory,
 } from '@/utils/analyticsHistory';
-// Constantes de thème : palette chromatique (vert forêt, corail, menthe) et arrondis
+// Constantes de thème : palette chromatique (vert forêt, vert, or, corail, menthe) et arrondis de cartes
 import { colors, radius } from '@/constants/theme';
-// Sélecteurs d'état SQLite : filtrage par intervalle, fenêtre temporelle antérieure et transactions
+// Sélecteurs d'état SQLite : nom brut de catégorie, test d'intervalle calendaire, fenêtre précédente équivalente et liste des transactions utilisateur
 import {
   categoryName,
   inRange,
   previousWindow,
   userTxns,
 } from '@/state/selectors';
+// Utilitaires de détection et regroupement canonique de la catégorie « Enfant » (évite les doublons d'intitulés dans les stats)
 import {
   isChildrenCategory,
   CANONICAL_ENFANT_ID,
   CANONICAL_ENFANT_NAME,
 } from '@/utils/categoryMatching';
-// Store global de l'application Masrouf (Zustand synchronisé avec SQLite)
+// Store global React Context de l'application Masrouf fournissant la base `db`, l'utilisateur `me` (et son rôle) et `selectedBudget`
 import { useStore } from '@/state/store';
-// Utilitaire d'assignation d'icônes vectorielles selon le nom de la catégorie
+// Utilitaire d'assignation d'icônes vectorielles IonIcons affichées sur chaque carte de catégorie et dans la section d'alerte
 import { getCategoryIcon } from '@/utils/categoryIcons';
-// Outils de formatage des montants en Dinars Tunisiens (DT), calcul de dates et libellés
+// Outils de formatage des montants en Dinars Tunisiens (`formatDT`, `money`), calcul de durée en jours (`daysBetween`), intervalle (`fmtRange`) et date courante (`todayISO`)
 import { daysBetween, fmtRange, formatDT, money, todayISO } from '@/utils/format';
-// Hook de traduction multilingue (Français, Anglais, Arabe RTL)
+// Hook de traduction multilingue (FR/EN/AR), détection du mode miroir RTL et traduction des noms de catégories
 import { useTranslation } from '@/utils/i18n';
 
 export default function AnalyticsScreen() {
+  // Routeur impératif pour naviguer vers le Calendrier ou vers la création de budget
   const router = useRouter();
+  // Données globales SQLite, utilisateur connecté et période budgétaire sélectionnée
   const { db, me, selectedBudget } = useStore();
+  // Traductions, sens de lecture RTL, langue courante et traduction des noms de catégories
   const { t, isRTL, langue, traduireCategorie } = useTranslation();
 
-  // Période de référence centrale active
+  // Période de référence centrale active et fenêtre temporelle précédente de même durée (pour la section 3)
   const budget = selectedBudget;
   const win = budget ? previousWindow(budget) : null;
 
   // Transactions réelles filtrées sur la période active et la période précédente (sécurisé si me est temporairement nul)
   const allTxns = useMemo(() => (me ? userTxns(db, me.id) : []), [db, me?.id]);
 
+  // Transactions appartenant à la période active sélectionnée
   const curTxns = useMemo(() => {
     if (!budget) return [];
     return allTxns.filter((tx) => inRange(tx.date, budget.start, budget.end));
   }, [allTxns, budget]);
 
+  // Transactions appartenant à la période précédente équivalente (sert de base de comparaison)
   const prevTxns = useMemo(() => {
     if (!win) return [];
     return allTxns.filter((tx) => inRange(tx.date, win.start, win.end));
   }, [allTxns, win]);
 
-  // Enfants rattachés au parent (pour le tableau de bord d'analyse parent)
+  // Discrimination stricte des 3 rôles applicatifs afin d'adapter graphiques et widgets analytiques :
+  // - Parent (`isParent`) : voit son graphique global foyer + allocations enfants ET la section 8 `ChildrenBudgetAnalytics`.
+  // - Enfant (`isChild`) : voit son graphique personnel sur 6 mois comparant ses dépenses à son argent de poche alloué.
+  // - Utilisateur normal (`isNormalUser`) : voit son graphique personnel sur 6 mois comparant ses dépenses à son budget.
   const isParent = me?.role === 'parent' || me?.role === 'admin';
   const isChild = me?.role === 'child';
   const isNormalUser = !isParent && !isChild;
 
+  // Enfants rattachés au foyer du parent (filtrés uniquement si `isParent` est vrai)
   const childrenList = useMemo(() => {
     if (!isParent || !me) return [];
     return db.users.filter(
@@ -380,10 +420,11 @@ export default function AnalyticsScreen() {
   // Sécurité de session : si aucun profil utilisateur n'est connecté (placé strictement après tous les hooks)
   if (!me) return null;
 
-  // Si aucun budget n'est sélectionné ou actif
+  // Si aucun budget n'est sélectionné ou actif : affichage de l'état vide avec invitation à créer un budget
   if (!budget) {
     return (
       <Screen title={t('analyses')}>
+        {/* Carte d'état vide pédagogique redirigeant vers `/budget-mois` */}
         <EmptyState
           icon="stats-chart-outline"
           title={t('aucun_budget_actif')}
@@ -395,11 +436,12 @@ export default function AnalyticsScreen() {
     );
   }
 
+  // Libellé localisé de l'intervalle de la période active affiché dans le sélecteur et la carte de synthèse
   const rangeLabel = fmtRange(budget.start, budget.end, langue);
 
   return (
     <Screen title={t('analyses')}>
-      {/* Sélecteur de période de référence cliquable */}
+      {/* Sélecteur de période de référence cliquable : carte blanche ouvrant l'onglet Calendrier pour basculer de période */}
       <Pressable
         onPress={() => router.push('/(tabs)/calendrier')}
         style={({ pressed }) => [
@@ -687,12 +729,13 @@ export default function AnalyticsScreen() {
       </View>
 
       {/* ============================================================ */}
-      {/* 4. GRAPHIQUE DE CONSOMMATION DU BUDGET */}
+      {/* 4. GRAPHIQUE DE CONSOMMATION DU BUDGET (JAUGE + HISTOGRAMME MULTI-MOIS SELON LE RÔLE) */}
       {/* ============================================================ */}
       <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
         {t('graphique_consommation_budget')}
       </SectionTitle>
 
+      {/* Carte blanche de jauge budgétaire horizontale : affiche consommé vs plafond, barre colorée (vert/or/corail) et jours restants */}
       <View style={styles.cardContainer}>
         {/* En-tête des chiffres de la jauge */}
         <View
@@ -755,7 +798,12 @@ export default function AnalyticsScreen() {
         </View>
       </View>
 
-      {/* COMPARAISON HISTORIQUE DE CONSOMMATION MULTI-MOIS (PILL BAR CHART UNIFIÉ) */}
+      {/* ============================================================ */}
+      {/* GRAPHIQUES COMPARATIFS MULTI-MOIS SUR 6 MOIS (`PillBarChart`) DIFFÉRENCIÉS PAR RÔLE */}
+      {/* Chaque profil voit exactement son propre périmètre financier en barres capsules tactiles */}
+      {/* ============================================================ */}
+
+      {/* Graphique Rôle PARENT : agrège achats personnels + dépenses directes + montants alloués aux enfants */}
       {isParent && (
         <View style={{ marginTop: 14 }}>
           <PillBarChart
@@ -781,6 +829,7 @@ export default function AnalyticsScreen() {
         </View>
       )}
 
+      {/* Graphique Rôle ENFANT : affiche uniquement l'évolution mensuelle de ses propres dépenses face à son argent de poche alloué */}
       {isChild && (
         <View style={{ marginTop: 14 }}>
           <PillBarChart
@@ -806,6 +855,7 @@ export default function AnalyticsScreen() {
         </View>
       )}
 
+      {/* Graphique Rôle UTILISATEUR NORMAL : affiche l'historique mensuel de ses achats et dépenses par rapport à son budget */}
       {isNormalUser && (
         <View style={{ marginTop: 14 }}>
           <PillBarChart
@@ -838,6 +888,7 @@ export default function AnalyticsScreen() {
         {t('consommation_par_categorie')}
       </SectionTitle>
 
+      {/* Affiche une carte vide si aucune dépense/allocation, sinon une liste de cartes par catégorie avec mini-jauge et badge de dépassement */}
       {catStats.length === 0 ? (
         <View style={styles.cardContainer}>
           <Text style={{ fontSize: 13, color: colors.muted, textAlign: 'center' }}>
@@ -964,6 +1015,7 @@ export default function AnalyticsScreen() {
         {t('rythme_depenses_quotidien')}
       </SectionTitle>
 
+      {/* Carte blanche d'allure quotidienne : moyenne en DT/jour, jours écoulés/totaux, jours restants, projection finale et badge soutenable/risque */}
       <View style={styles.cardContainer}>
         {/* Métriques d'allure : Moyenne / jour, Jours écoulés, Jours restants */}
         <View
@@ -1058,6 +1110,7 @@ export default function AnalyticsScreen() {
         {t('categorie_attention')}
       </SectionTitle>
 
+      {/* Si une catégorie dépasse ou approche du seuil critique : carte rose/corail avec diagnostic et plan d'action ; sinon carte verte rassurante */}
       {attentionCategory ? (
         <View style={styles.attentionCard}>
           <View
@@ -1152,7 +1205,9 @@ export default function AnalyticsScreen() {
       )}
 
       {/* ============================================================ */}
-      {/* 8. SUIVI ANALYTIQUE DU BUDGET DES ENFANTS (TABLEAU DE BORD PARENT) */}
+      {/* 8. SUIVI ANALYTIQUE DU BUDGET DES ENFANTS (TABLEAU DE BORD PARENT UNIQUEMENT) */}
+      {/* Section masquée pour les profils Utilisateur normal et Enfant. Pour le Parent ayant au moins un enfant rattaché, */}
+      {/* affiche l'avancement agrégé et le graphique 6 mois `PillBarChart` de chaque enfant en respectant sa confidentialité. */}
       {/* ============================================================ */}
       {isParent && childrenList.length > 0 && (
         <ChildrenBudgetAnalytics
@@ -1168,6 +1223,9 @@ export default function AnalyticsScreen() {
   );
 }
 
+// ============================================================================
+// FEUILLES DE STYLES DE L'ÉCRAN ANALYSES (`StyleSheet.create`)
+// ============================================================================
 const styles = StyleSheet.create({
   // Bouton sélecteur de période : cadre blanc épuré avec bordure discrète et disposition flexible
   periodSelector: {
@@ -1191,14 +1249,14 @@ const styles = StyleSheet.create({
     fontSize: 11,
     color: colors.muted,
   },
-  // Section 1 : Carte de synthèse vert forêt (#1B4332) servant d'ancrage visuel supérieur
+  // Section 1 : Carte de synthèse vert forêt (`colors.forest` = #112B28) servant d'ancrage visuel supérieur
   summaryCard: {
     backgroundColor: colors.forest,
     borderRadius: radius.card,
     padding: 20,
     gap: 6,
   },
-  // Surtitre en lettres capitales vert menthe (#D9F0E4) pour l'identité visuelle
+  // Surtitre en lettres capitales vert menthe (#D9EEDD) pour l'identité visuelle
   summaryEyebrow: {
     fontSize: 11,
     fontWeight: '600',

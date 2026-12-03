@@ -3,7 +3,7 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-043-CUSTOM-CATEGORY
  * COMPOSANT : Modal Distinct d'Ajout de Catégorie avec Formulaires Produits / Dépenses
  *
- * MISSION DU COMPOSANT :
+ * MISSION DU FICHIER / DU COMPOSANT :
  * Formulaire d'ajout d'une catégorie accessible exclusivement depuis l'accueil (sous le cadre vert du budget)
  * pour les trois profils (Parent, Enfant, Utilisateur normal) :
  * 1. Deux formulaires d'ajout distincts : Produits (articles physiques) et Dépenses (charges pures).
@@ -12,10 +12,47 @@
  * 4. Colonne / champ dédié au pourcentage d'allocation du budget pour la catégorie ajoutée.
  * 5. Contrôle strict : la somme totale des allocations ne doit JAMAIS dépasser 100 % du budget mensuel.
  * 6. Enregistrement persistant dans SQLite et mise à jour dynamique immédiate sur l'ensemble des pages.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Permet à l'utilisateur connecté (Parent, Enfant ou Utilisateur standard) d'ajouter à son profil
+ * et à son budget mensuel actif une nouvelle enveloppe (issue des suggestions système ou créée sur mesure
+ * avec couleur et icône), tout en empêchant mathématiquement toute sur-allocation au-delà de 100 %.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Une modale glissant par le bas sur un voile sombre (`backdrop`) contenant une feuille blanche arrondie.
+ * - Un en-tête avec le titre traduit (`ajouter_categorie`), un sous-titre et un bouton circulaire fermer (`X`).
+ * - Deux onglets de type en haut : « Produits (Achats) » (icône panier) et « Dépenses directes » (icône reçu),
+ *   mis en surbrillance vert forêt lorsqu'ils sont sélectionnés.
+ * - Des bannières d'alerte (`AlertBanner`) verte (succès) ou rouge (erreur) dans le corps défilant.
+ * - Deux cartes radio de mode : « Choisir parmi les catégories proposées (N) » ou « Saisir manuellement un nouveau nom ».
+ * - En mode « proposées » : la liste des catégories non encore suivies (icône, nom traduit, % par défaut suggéré),
+ *   ou un encart vert avec coche si toutes les suggestions de l'onglet sont déjà ajoutées.
+ * - En mode « manuelle » : deux champs texte (`Nom exact`, `Description optionnelle`), une barre horizontale
+ *   de 10 pastilles de couleur (`COLOR_PALETTE`) et une barre horizontale de 16 icônes (`AVAILABLE_ICONS`).
+ * - Un encart « Pourcentage d'allocation du budget » avec champ numérique `% du budget` et une jauge de
+ *   contrôle vers 100 % (barre vert forêt ou rouge corail en cas de dépassement + message ⚠️ ou ✓).
+ * - Un bouton pleine largeur en bas (désactivé si total > 100 % ou si aucune proposition n'est cochée).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes d'onglets, boutons radio, icônes métiers, palette d'icônes et fermeture.
+ * - `react` (`useEffect`, `useMemo`, `useState`) : gestion des états du formulaire, filtrage et réinitialisation.
+ * - `react-native` (`Alert`, `Modal`, `ScrollView`, `StyleSheet`, `Text`, `TextInput`, `TouchableOpacity`, `View`) : fenêtre modale, défilement et contrôles natifs.
+ * - `@/components/ui` (`AlertBanner`, `Button`, `Input`) : bannières, champs de saisie et bouton principal Masrouf.
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs de la marque (`forest`, `mint`, `coral`, `white`) et arrondis.
+ * - `@/state/store` (`useStore`) : lecture/écriture SQLite des catégories, pourcentages par défaut et budget actif.
+ * - `@/state/types` (`Category`, `CategoryKind`) : typage des catégories Produit/Dépense.
+ * - `@/utils/categoryIcons` (`getCategoryIcon`) : résolution automatique de l'icône des suggestions.
+ * - `@/utils/i18n` (`useTranslation`) : libellés traduits (`t`), traduction des catégories et adaptation RTL (`isRTL`).
  */
 
+// Affiche à l'écran toutes les icônes Ionicons : fermeture (`close`), onglets (`basket-outline`, `receipt-outline`),
+// boutons radio (`radio-button-on/off`), icônes des suggestions, liste des 16 icônes manuelles et camembert (`pie-chart-outline`).
 import { Ionicons } from '@expo/vector-icons';
+// Fournit React, `useState` (onglet, mode, champs, couleur, icône, pourcentage, messages),
+// `useMemo` (suggestions restantes et cumul des %) et `useEffect` (réinitialisation à l'ouverture).
 import React, { useEffect, useMemo, useState } from 'react';
+// Composants React Native affichés à l'écran : fenêtre modale (`Modal`), défilement vertical et palettes horizontales (`ScrollView`),
+// saisie numérique du pourcentage (`TextInput`), zones cliquables (`TouchableOpacity`), pop-up natif (`Alert`), textes (`Text`), conteneurs (`View`) et styles (`StyleSheet`).
 import {
   Alert,
   Modal,
@@ -26,22 +63,36 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+// Composants UI du thème Masrouf : `AlertBanner` (bandeaux succès/erreur), `Input` (nom et description en saisie manuelle) et `Button` (bouton d'enregistrement final).
 import { AlertBanner, Button, Input } from '@/components/ui';
+// Palette officielle (`forest`, `mint`, `coral`, `white`, `gray`, `border`) et rayons d'arrondi (`hero`, `card`) appliqués à la modale et à la palette de couleurs.
 import { colors, radius } from '@/constants/theme';
+// Hook d'accès au store SQLite : fournit `db` (catégories et % par défaut), `me`, `selectedBudget` et les actions de sauvegarde (`setUserCategories`, `setDefaultPercentages`, `saveBudget`, `addCustomCategory`).
 import { useStore } from '@/state/store';
+// Types TypeScript décrivant une catégorie (`Category`) et la distinction entre catégorie de produit et de dépense (`CategoryKind`).
 import type { Category, CategoryKind } from '@/state/types';
+// Aide à associer automatiquement une icône Ionicons représentative à chaque catégorie proposée dans la liste.
 import { getCategoryIcon } from '@/utils/categoryIcons';
+// Hook d'internationalisation : traduit l'interface (`t`), inverse l'affichage en arabe (`isRTL`) et traduit les noms des catégories (`traduireCategorie`).
 import { useTranslation } from '@/utils/i18n';
 
+/**
+ * Propriétés de la modale `CustomCategoryModal`.
+ */
 interface CustomCategoryModalProps {
+  /** Contrôle l'affichage à l'écran (`true` = modale visible, `false` = masquée) */
   visible: boolean;
+  /** Callback appelé pour fermer la modale (bouton X, retour système ou fermeture auto après succès) */
   onClose: () => void;
+  /** Callback optionnel déclenché avec la catégorie ajoutée/créée une fois persistée */
   onSuccess?: (category: Category) => void;
+  /** Onglet ouvert initialement (`'product'` par défaut ou `'expense'`) */
   initialKind?: CategoryKind;
+  /** Portée de création de la catégorie personnalisée (`'personal'` par défaut ou `'family'`) */
   scope?: 'personal' | 'family';
 }
 
-// Palette chromatique officielle harmonisée
+// Palette chromatique officielle harmonisée : 10 pastilles circulaires cliquables affichées en mode création manuelle
 const COLOR_PALETTE = [
   colors.forest,
   colors.mint,
@@ -55,6 +106,7 @@ const COLOR_PALETTE = [
   '#4B5563',
 ];
 
+// Liste des 16 icônes Ionicons proposées sous forme de carrés cliquables en mode création manuelle
 const AVAILABLE_ICONS = [
   'cart-outline',
   'basket-outline',
@@ -81,48 +133,51 @@ export function CustomCategoryModal({
   initialKind = 'product',
   scope = 'personal',
 }: CustomCategoryModalProps) {
+  // Récupération du store global SQLite (actions de persistance, base, utilisateur connecté et budget sélectionné)
   const { actions, db, me, selectedBudget } = useStore();
+  // Récupération des fonctions de traduction et du drapeau RTL pour la langue arabe
   const { t, isRTL, traduireCategorie } = useTranslation();
 
-  // Onglet de formulaire actif : 'product' pour Produits, 'expense' pour Dépenses
+  // Onglet de formulaire actif : `'product'` pour Produits (Achats), `'expense'` pour Dépenses directes
   const [kind, setKind] = useState<CategoryKind>(initialKind);
 
-  // Mode de sélection : 'proposed' (choisir 1 suggestion) ou 'manual' (saisir nouveau nom)
+  // Mode de sélection : `'proposed'` (choisir 1 suggestion existante) ou `'manual'` (saisir un nouveau nom sur mesure)
   const [mode, setMode] = useState<'proposed' | 'manual'>('proposed');
 
-  // Une seule catégorie proposée sélectionnée
+  // Identifiant de la seule catégorie proposée actuellement cochée en mode `'proposed'` (ou `null`)
   const [selectedProposedId, setSelectedProposedId] = useState<string | null>(null);
 
-  // Saisie manuelle d'un nouveau nom de catégorie
+  // Champs affichés et édités en mode `'manual'` (nom, note optionnelle, couleur choisie, icône choisie)
   const [manualName, setManualName] = useState('');
   const [description, setDescription] = useState('');
   const [selectedColor, setSelectedColor] = useState<string>(colors.forest);
   const [selectedIcon, setSelectedIcon] = useState<string>('cart-outline');
 
-  // Colonne dédiée au pourcentage d'allocation du budget pour cette catégorie
+  // Valeur saisie dans le champ dédié au pourcentage d'allocation du budget pour cette catégorie
   const [allocationPercent, setAllocationPercent] = useState<string>('5');
 
+  // Messages d'état affichés dans les bannières `AlertBanner` et indicateur de chargement du bouton
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // Catégories déjà suivies par l'utilisateur connecté
+  // Catégories déjà suivies par l'utilisateur connecté (liste d'identifiants)
   const userCategoryIds = useMemo(() => me?.categoryIds || [], [me?.categoryIds]);
 
-  // TOUTES les catégories proposées par l'application pour ce type qui ne sont PAS encore sélectionnées
+  // TOUTES les catégories actives proposées par l'application pour l'onglet `kind` qui ne sont PAS encore suivies par l'utilisateur
   const unselectedProposedCategories = useMemo(() => {
     return db.categories.filter(
       (c) => c.kind === kind && c.active && !userCategoryIds.includes(c.id)
     );
   }, [db.categories, kind, userCategoryIds]);
 
-  // Calcul du cumul actuel des pourcentages d'allocation pour l'utilisateur
+  // Calcul du cumul actuel des pourcentages d'allocation déjà engagés (avant ajout de la nouvelle catégorie)
   const currentTotalAllocatedPct = useMemo(() => {
     if (!selectedBudget || !selectedBudget.total || selectedBudget.total <= 0) {
-      // Si aucun budget défini, calcul basé sur db.defaultPercentages
+      // Si aucun budget actif avec montant total > 0 n'est défini, somme basée sur `db.defaultPercentages`
       return userCategoryIds.reduce((sum, cid) => sum + (db.defaultPercentages[cid] || 0), 0);
     }
-    // Calcul basé sur les allocations réelles du budget actif
+    // Sinon, calcul exact à partir des enveloppes réelles (`selectedBudget.allocations`) rapportées au total du budget
     const totalB = selectedBudget.total;
     let sum = 0;
     for (const cid of userCategoryIds) {
@@ -132,13 +187,14 @@ export function CustomCategoryModal({
     return Math.round(sum * 10) / 10;
   }, [selectedBudget, userCategoryIds, db.defaultPercentages]);
 
-  // Pourcentage saisi converti en nombre
+  // Pourcentage saisi converti en nombre décimal (supporte la virgule ou le point)
   const numAllocPercent = parseFloat(allocationPercent.replace(',', '.')) || 0;
-  // Nouveau total projeté si la catégorie est ajoutée
+  // Nouveau total projeté (%) sur la jauge 100 % si cette catégorie est enregistrée
   const projectedTotalPercent = Math.round((currentTotalAllocatedPct + numAllocPercent) * 10) / 10;
+  // Vrai si la limite stricte de 100 % est dépassée (passe la jauge et la bordure en rouge corail et bloque l'enregistrement)
   const isOver100 = projectedTotalPercent > 100;
 
-  // Réinitialisation de l'état lors de l'ouverture ou du basculement d'onglet
+  // Réinitialisation complète de tous les champs, erreurs et modes par défaut à chaque ouverture de la modale
   useEffect(() => {
     if (visible) {
       setKind(initialKind);
@@ -154,7 +210,14 @@ export function CustomCategoryModal({
     }
   }, [visible, initialKind]);
 
-  // Quand on bascule entre formulaire Produits et Dépenses
+  /**
+   * MISSION DE LA FONCTION : handleSwitchKind
+   *   Bascule l'onglet actif du formulaire entre `'product'` (articles) et `'expense'` (dépenses),
+   *   réinitialise les sélections en cours et adapte le pourcentage suggéré ainsi que l'icône par défaut.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Met à jour instantanément les suggestions filtrées par type et la jauge de pourcentage.
+   */
   const handleSwitchKind = (newKind: CategoryKind) => {
     setKind(newKind);
     setError('');
@@ -169,7 +232,11 @@ export function CustomCategoryModal({
     setAllocationPercent(newKind === 'product' ? '10' : '5');
   };
 
-  // Sélection d'une catégorie proposée
+  /**
+   * MISSION DE LA FONCTION : handleSelectProposed
+   *   Sélectionne une catégorie proposée dans la liste et pré-remplit son pourcentage d'allocation
+   *   à partir du référentiel `db.defaultPercentages` (ou 5 % par défaut).
+   */
   const handleSelectProposed = (catId: string) => {
     setSelectedProposedId(catId);
     setError('');
@@ -182,11 +249,20 @@ export function CustomCategoryModal({
     }
   };
 
-  // Enregistrement de la catégorie et de son allocation dans la BDD
+  /**
+   * MISSION DE LA FONCTION : handleSave
+   *   Valide que le pourcentage saisi est strictement positif et que le cumul global n'excède pas 100 %,
+   *   puis persiste la nouvelle catégorie (proposée ou créée manuellement) dans SQLite via le Store
+   *   et répercute immédiatement l'allocation sur `selectedBudget`.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Affiche une alerte de validation si le plafond de 100 % est dépassé, sinon confirme l'ajout
+   *   puis ferme automatiquement la modale.
+   */
   const handleSave = async () => {
     setError('');
 
-    // Vérification de validité du pourcentage d'allocation
+    // Vérification 1 : le pourcentage d'allocation doit être strictement supérieur à 0 %
     if (numAllocPercent <= 0) {
       setError(
         isRTL
@@ -196,6 +272,7 @@ export function CustomCategoryModal({
       return;
     }
 
+    // Vérification 2 (garde-fou 100 %) : refuse l'enregistrement si `projectedTotalPercent > 100`
     if (isOver100) {
       setError(
         isRTL
@@ -210,6 +287,7 @@ export function CustomCategoryModal({
     try {
       if (mode === 'proposed') {
         // --- CAS 1 : CHOIX D'UNE CATÉGORIE PROPOSÉE ---
+        // Vérification qu'une catégorie a bien été cochée dans la liste
         if (!selectedProposedId) {
           setError(
             isRTL
@@ -227,18 +305,18 @@ export function CustomCategoryModal({
           return;
         }
 
-        // 1. Ajouter l'ID à la liste des catégories suivies par l'utilisateur
+        // 1. Ajouter l'ID à la liste des catégories suivies par l'utilisateur (sans doublon)
         const updatedCategoryIds = Array.from(new Set([...userCategoryIds, targetCat.id]));
         actions.setUserCategories(updatedCategoryIds);
 
-        // 2. Mettre à jour son pourcentage d'allocation
+        // 2. Mettre à jour son pourcentage d'allocation dans le référentiel des pourcentages par défaut
         const updatedDefaultPcts = {
           ...db.defaultPercentages,
           [targetCat.id]: numAllocPercent,
         };
         actions.setDefaultPercentages(updatedDefaultPcts);
 
-        // 3. Mettre à jour l'enveloppe du budget actif s'il existe
+        // 3. Mettre à jour l'enveloppe du budget actif s'il existe (montant arrondi au millime)
         if (selectedBudget) {
           const allocAmount = selectedBudget.total > 0
             ? Math.round(((selectedBudget.total * numAllocPercent) / 100) * 1000) / 1000
@@ -253,6 +331,7 @@ export function CustomCategoryModal({
           });
         }
 
+        // Affichage de la bannière verte + boîte de dialogue de confirmation + fermeture différée (1,2 s)
         setBusy(false);
         const catName = traduireCategorie(targetCat.name);
         const successMsg = isRTL
@@ -272,6 +351,7 @@ export function CustomCategoryModal({
         }, 1200);
       } else {
         // --- CAS 2 : SAISIE MANUELLE D'UN NOUVEAU NOM ---
+        // Nettoyage des espaces et refus d'un nom vide
         const trimmed = manualName.trim();
         if (!trimmed) {
           setError(
@@ -283,7 +363,7 @@ export function CustomCategoryModal({
           return;
         }
 
-        // Vérification de doublon
+        // Vérification de doublon sur le même onglet (`kind`) insensible à la casse
         const duplicate = db.categories.find(
           (c) => c.kind === kind && c.name.trim().toLowerCase() === trimmed.toLowerCase()
         );
@@ -297,7 +377,7 @@ export function CustomCategoryModal({
           return;
         }
 
-        // Création de la catégorie sur-mesure dans SQLite
+        // Création de la catégorie sur-mesure dans SQLite avec couleur, icône, description et portée (`scope`)
         const res = actions.addCustomCategory(trimmed, kind, {
           description: description.trim() || undefined,
           color: selectedColor,
@@ -313,14 +393,14 @@ export function CustomCategoryModal({
 
         const newCat = res.data;
 
-        // Mettre à jour le pourcentage d'allocation
+        // Mettre à jour le pourcentage d'allocation par défaut de la nouvelle catégorie
         const updatedDefaultPcts = {
           ...db.defaultPercentages,
           [newCat.id]: numAllocPercent,
         };
         actions.setDefaultPercentages(updatedDefaultPcts);
 
-        // Mettre à jour l'enveloppe du budget actif s'il existe
+        // Mettre à jour l'enveloppe du budget actif s'il existe (montant arrondi au millime)
         if (selectedBudget) {
           const allocAmount = selectedBudget.total > 0
             ? Math.round(((selectedBudget.total * numAllocPercent) / 100) * 1000) / 1000
@@ -335,6 +415,7 @@ export function CustomCategoryModal({
           });
         }
 
+        // Confirmation visuelle + notification parent + fermeture automatique après 1,2 s
         setBusy(false);
         const successMsg = isRTL
           ? `تم إنشاء وإضافة فئة "${newCat.name}" بنجاح!`
@@ -359,15 +440,18 @@ export function CustomCategoryModal({
   };
 
   return (
+    /* Modale transparente glissant depuis le bas de l'écran */
     <Modal
       visible={visible}
       transparent
       animationType="slide"
       onRequestClose={onClose}
     >
+      {/* Voile d'arrière-plan semi-transparent assombrissant l'écran d'accueil derrière la modale */}
       <View style={styles.backdrop}>
+        {/* Feuille modale blanche à coins supérieurs très arrondis (`radius.hero`) */}
         <View style={styles.sheet}>
-          {/* EN-TÊTE MODAL */}
+          {/* EN-TÊTE MODAL : titre traduit, sous-titre explicatif et bouton circulaire fermer (`X`) */}
           <View
             style={[
               styles.header,
@@ -387,6 +471,7 @@ export function CustomCategoryModal({
               </Text>
             </View>
 
+            {/* Bouton circulaire de fermeture de la modale */}
             <TouchableOpacity
               onPress={onClose}
               style={styles.closeBtn}
@@ -398,13 +483,15 @@ export function CustomCategoryModal({
             </TouchableOpacity>
           </View>
 
-          {/* SÉLECTEUR DES DEUX FORMULAIRES DISTINCTS (PRODUITS VS DÉPENSES) */}
+          {/* SÉLECTEUR DES DEUX FORMULAIRES DISTINCTS (PRODUITS VS DÉPENSES) :
+              l'onglet actif passe sur fond vert forêt avec icône et texte blancs */}
           <View
             style={[
               styles.kindTabs,
               { flexDirection: isRTL ? 'row-reverse' : 'row' },
             ]}
           >
+            {/* Onglet 1 : Produits (Achats physiques) avec icône panier */}
             <TouchableOpacity
               style={[
                 styles.kindTab,
@@ -429,6 +516,7 @@ export function CustomCategoryModal({
               </Text>
             </TouchableOpacity>
 
+            {/* Onglet 2 : Dépenses directes (charges et services) avec icône reçu */}
             <TouchableOpacity
               style={[
                 styles.kindTab,
@@ -454,19 +542,23 @@ export function CustomCategoryModal({
             </TouchableOpacity>
           </View>
 
+          {/* Corps défilant du formulaire contenant alertes, choix de mode, champs, jauge 100 % et bouton */}
           <ScrollView
             showsVerticalScrollIndicator={false}
             contentContainerStyle={styles.body}
           >
+            {/* Bannière verte affichée temporairement après enregistrement réussi */}
             {successMessage ? (
               <AlertBanner tone="success" title={isRTL ? 'نجاح' : 'Succès'} detail={successMessage} />
             ) : null}
+            {/* Bannière rouge affichée en cas d'erreur de saisie, doublon ou dépassement > 100 % */}
             {error ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={error} />
             ) : null}
 
-            {/* CHOIX DU MODE : PROPOSÉE OU MANUELLE */}
+            {/* CHOIX DU MODE : PROPOSÉE (avec compteur dynamique) OU SAISIE MANUELLE */}
             <View style={styles.modeSelector}>
+              {/* Option radio 1 : choisir 1 catégorie proposée non encore suivie */}
               <TouchableOpacity
                 style={[
                   styles.modeOption,
@@ -494,6 +586,7 @@ export function CustomCategoryModal({
                 </Text>
               </TouchableOpacity>
 
+              {/* Option radio 2 : créer manuellement une nouvelle catégorie personnalisée */}
               <TouchableOpacity
                 style={[
                   styles.modeOption,
@@ -523,14 +616,16 @@ export function CustomCategoryModal({
               </TouchableOpacity>
             </View>
 
-            {/* CONTENU SELON LE MODE */}
+            {/* CONTENU CONDITIONNEL SELON LE MODE ACTIF : liste des suggestions VS formulaire manuel */}
             {mode === 'proposed' ? (
+              /* MODE 1 : LISTE DES CATÉGORIES PROPOSÉES NON ENCORE SUIVIES */
               <View style={styles.proposedSection}>
                 <Text style={[styles.sectionSubtitle, { textAlign: isRTL ? 'right' : 'left' }]}>
                   Sélectionnez une seule catégorie proposée :
                 </Text>
 
                 {unselectedProposedCategories.length === 0 ? (
+                  /* Encart affiché si toutes les catégories proposées de cet onglet sont déjà suivies par l'utilisateur */
                   <View style={styles.emptyNotice}>
                     <Ionicons name="checkmark-done-circle" size={32} color={colors.mint} />
                     <Text style={styles.emptyNoticeText}>
@@ -541,6 +636,7 @@ export function CustomCategoryModal({
                     </Text>
                   </View>
                 ) : (
+                  /* Liste verticale des cartes radio cliquables : 1 seule sélectionnable à la fois */
                   <View style={styles.proposedGrid}>
                     {unselectedProposedCategories.map((c) => {
                       const isSelected = selectedProposedId === c.id;
@@ -548,6 +644,7 @@ export function CustomCategoryModal({
                       const defaultPct = db.defaultPercentages[c.id] || 0;
 
                       return (
+                        /* Carte suggestion : fond menthe très clair (#F0F9F7) et bordure vert forêt si sélectionnée */
                         <TouchableOpacity
                           key={c.id}
                           style={[
@@ -558,11 +655,13 @@ export function CustomCategoryModal({
                           onPress={() => handleSelectProposed(c.id)}
                           activeOpacity={0.7}
                         >
+                          {/* Bouton radio indiquant si cette proposition est sélectionnée */}
                           <Ionicons
                             name={isSelected ? 'radio-button-on' : 'radio-button-off'}
                             size={18}
                             color={isSelected ? colors.forest : colors.gray}
                           />
+                          {/* Pastille circulaire d'icône métier (passe en fond vert forêt / icône menthe si sélectionnée) */}
                           <View
                             style={[
                               styles.proposedIconBox,
@@ -575,6 +674,7 @@ export function CustomCategoryModal({
                               color={isSelected ? colors.mint : colors.forest}
                             />
                           </View>
+                          {/* Nom traduit de la catégorie + pourcentage suggéré par défaut */}
                           <View style={{ flex: 1 }}>
                             <Text
                               style={[
@@ -601,8 +701,9 @@ export function CustomCategoryModal({
                 )}
               </View>
             ) : (
-              /* SAISIE MANUELLE */
+              /* MODE 2 : SAISIE MANUELLE D'UNE CATÉGORIE PERSONNALISÉE (nom, description, couleur et icône) */
               <View style={styles.manualSection}>
+                {/* Champ obligatoire du nom exact de la nouvelle catégorie (focus automatique) */}
                 <Input
                   label="Nom exact de la nouvelle catégorie"
                   value={manualName}
@@ -618,6 +719,7 @@ export function CustomCategoryModal({
                   autoFocus
                 />
 
+                {/* Champ facultatif de description / note pédagogique */}
                 <Input
                   label="Description / Note pédagogique (optionnel)"
                   value={description}
@@ -625,7 +727,7 @@ export function CustomCategoryModal({
                   placeholder="Ex: Achats de fruits de mer frais du marché..."
                 />
 
-                {/* Sélecteur de couleur */}
+                {/* Sélecteur horizontal de couleur : 10 pastilles rondes (`COLOR_PALETTE`), la sélectionnée est cerclée de vert forêt et agrandie (`scale: 1.15`) */}
                 <Text style={[styles.fieldLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
                   Couleur d’identification :
                 </Text>
@@ -648,7 +750,7 @@ export function CustomCategoryModal({
                   ))}
                 </ScrollView>
 
-                {/* Sélecteur d'icône */}
+                {/* Sélecteur horizontal d'icône : 16 carrés arrondis (`AVAILABLE_ICONS`), le sélectionné passe sur fond vert forêt avec icône blanche */}
                 <Text style={[styles.fieldLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
                   Icône représentative :
                 </Text>
@@ -678,8 +780,9 @@ export function CustomCategoryModal({
               </View>
             )}
 
-            {/* COLONNE DÉDIÉE AU POURCENTAGE D'ALLOCATION DU BUDGET */}
+            {/* COLONNE / ENCART DÉDIÉ AU POURCENTAGE D'ALLOCATION DU BUDGET ET À LA JAUGE 100 % */}
             <View style={styles.allocationBox}>
+              {/* Titre avec icône camembert (`pie-chart-outline`) */}
               <View
                 style={[
                   styles.allocationHeaderRow,
@@ -696,6 +799,7 @@ export function CustomCategoryModal({
                 Définissez la part du budget mensuel qui sera assignée à cette catégorie.
               </Text>
 
+              {/* Champ numérique dédié à la saisie du % (bordure rouge corail si le nouveau total dépasse 100 %) */}
               <View
                 style={[
                   styles.allocationInputRow,
@@ -718,7 +822,7 @@ export function CustomCategoryModal({
                 <Text style={styles.percentSymbol}>% du budget</Text>
               </View>
 
-              {/* Jauge de contrôle budgétaire */}
+              {/* Jauge de contrôle budgétaire 100 % : affiche Actuel + Ajouté vs Nouveau total / 100%, barre visuelle et verdict */}
               <View style={styles.allocationGauge}>
                 <View
                   style={[
@@ -739,6 +843,7 @@ export function CustomCategoryModal({
                   </Text>
                 </View>
 
+                {/* Piste de la jauge : remplissage borné à 100 % visuellement, vert forêt si valide, rouge corail si dépassement */}
                 <View style={styles.gaugeTrack}>
                   <View
                     style={[
@@ -749,6 +854,7 @@ export function CustomCategoryModal({
                   />
                 </View>
 
+                {/* Message de contrôle : avertissement rouge en cas de dépassement, ou confirmation verte avec marge restante */}
                 {isOver100 ? (
                   <Text style={styles.overBudgetNotice}>
                     ⚠️ Dépassement de {Math.round((projectedTotalPercent - 100) * 10) / 10}%. Le total des allocations ne doit jamais dépasser 100 % du budget mensuel.
@@ -761,7 +867,7 @@ export function CustomCategoryModal({
               </View>
             </View>
 
-            {/* BOUTON D'ENREGISTREMENT */}
+            {/* BOUTON D'ENREGISTREMENT FINAL : libellé adaptatif, spinner `busy`, désactivé si > 100 % ou aucune suggestion sélectionnée */}
             <View style={{ marginTop: 14 }}>
               <Button
                 label={
@@ -783,7 +889,9 @@ export function CustomCategoryModal({
   );
 }
 
+// Feuille de styles de la modale d'ajout de catégorie et de sa jauge d'allocation
 const styles = StyleSheet.create({
+  // Fond sombre et feuille inférieure arrondie
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(16, 43, 39, 0.55)',
@@ -801,6 +909,7 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 10,
   },
+  // En-tête de la modale (titre, sous-titre et bouton fermer)
   header: {
     backgroundColor: colors.white,
     borderTopLeftRadius: radius.hero,
@@ -833,6 +942,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  // Onglets supérieurs Produits (Achats) vs Dépenses directes
   kindTabs: {
     backgroundColor: colors.white,
     paddingHorizontal: 16,
@@ -868,6 +978,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 20,
   },
+  // Sélecteur de mode radio (Proposée vs Manuelle)
   modeSelector: {
     backgroundColor: colors.white,
     borderRadius: radius.card,
@@ -897,6 +1008,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.forest,
   },
+  // Liste des catégories proposées et état vide
   proposedSection: {
     marginVertical: 6,
   },
@@ -971,6 +1083,7 @@ const styles = StyleSheet.create({
     color: '#4B5563',
     marginTop: 2,
   },
+  // Section saisie manuelle et sélecteurs horizontaux de couleurs/icônes
   manualSection: {
     backgroundColor: colors.white,
     borderRadius: radius.card,
@@ -1015,6 +1128,7 @@ const styles = StyleSheet.create({
   iconSquareSelected: {
     backgroundColor: colors.forest,
   },
+  // Encart d'allocation en % et jauge 100 %
   allocationBox: {
     backgroundColor: colors.white,
     borderRadius: radius.card,

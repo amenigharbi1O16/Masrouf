@@ -3,37 +3,60 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-051
  * COMPOSANT : Screen (Conteneur d'Écran Standard et Gabarit de Page)
  *
- * RÔLE DU COMPOSANT :
+ * MISSION DU FICHIER / RÔLE DU COMPOSANT :
  * Gabarit de page unifié pour 100 % des écrans de l'application Masrouf :
- * 1. `SafeAreaView` : gère les bordures et encoches d'écran en haut et en bas avec la couleur de fond écru `#F5F3ED`.
+ * 1. `SafeAreaView` : gère les bordures et encoches d'écran en haut et en bas avec la couleur de fond crème `colors.warm` (`#FBFAF6`).
  * 2. `KeyboardAvoidingView` : prévient le masquage des champs de formulaire par le clavier virtuel sur mobile.
  * 3. `AppHeader` : en-tête réutilisable avec gestion du titre traduit, flèche retour ou bouton burger ouvrant le tiroir.
- * 4. `ScrollView` : défilement vertical fluide avec espacement adaptatif selon la largeur d'écran (16px si < 360px, 24px sinon).
+ * 4. `ScrollView` : défilement vertical fluide avec espacement adaptatif selon la largeur d'écran (14px < 360px, 18px standard, 24px > 480px).
  * 5. Bouton d'action flottant FAB optionnel (`fab`) positionné en bas avec ombre portée et support RTL.
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Assure la cohérence typographique, colorimétrique et ergonomique globale de Masrouf
- * sur tous les modèles de smartphones iOS et Android.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Évite de réimplémenter la gestion des encoches, du clavier iOS, du centrage tablette (max 600px),
+ * de l'en-tête commun et du bouton flottant sur chaque route Expo Router de l'application.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / EFFET VISUEL SUR L'INTERFACE :
+ * Une page sur fond crème chaleureux (`#FBFAF6`) comportant en haut la barre `AppHeader`,
+ * au centre une colonne défilable (bornée à 600px sur tablette) contenant `children`,
+ * et éventuellement en bas à droite (ou à gauche en arabe RTL) une pilule verte flottante `fab`.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`React`) : rendu JSX et typage `React.ReactNode` des enfants.
+ * - `react-native` (`KeyboardAvoidingView`, `Platform`, `Pressable`, `ScrollView`, `StyleSheet`, `Text`, `useWindowDimensions`, `View`) : évitement clavier, défilement, centrage adaptatif et bouton flottant FAB.
+ * - `react-native-safe-area-context` (`SafeAreaView`) : marges automatiques autour des encoches et barres système haut/bas.
+ * - `@/constants/theme` (`colors`) : couleurs `warm` (fond), `green` (FAB), `forest` (ombre) et `white` (texte FAB).
+ * - `@/utils/i18n` (`useTranslation`) : drapeau `isRTL` plaçant le FAB à gauche en arabe et à droite sinon.
+ * - `./AppHeader` (`AppHeader`) : barre d'en-tête unifiée affichée tout en haut de l'écran.
  */
 
+// Import de React : rendu JSX et type `React.ReactNode` pour la prop `children`
 import React from 'react';
+// Primitifs React Native :
 import {
+  // Déplace la vue vers le haut sur iOS quand le clavier s'ouvre pour garder les champs saisis visibles
   KeyboardAvoidingView,
+  // Détecte le système d'exploitation (`Platform.OS === 'ios'`) pour appliquer le mode 'padding' au clavier
   Platform,
+  // Bouton d'action flottant (FAB) cliquable en bas d'écran avec retour d'opacité au toucher
   Pressable,
+  // Zone de contenu vertical défilable permettant aussi les clics sur boutons même clavier ouvert
   ScrollView,
+  // Compilateur des styles du fond crème, de la colonne centrée (max 600px) et du FAB ombré
   StyleSheet,
+  // Affiche le libellé blanc à l'intérieur du bouton d'action flottant FAB
   Text,
+  // Mesure la largeur physique `width` de l'écran pour ajuster les marges (`pad`) et la largeur max du FAB
   useWindowDimensions,
+  // Conteneurs structurels (`centerWrapper` centré sur tablette et enveloppe de padding autour de `AppHeader`)
   View,
 } from 'react-native';
-// Gestion des zones de sécurité de l'écran (encoches, barres système)
+// Zone sécurisée évitant le chevauchement avec l'encoche supérieure et la barre gestuelle inférieure
 import { SafeAreaView } from 'react-native-safe-area-context';
-// Constantes de thème (couleurs écologiques)
+// Constantes de thème officielles : `warm` (fond page #FBFAF6), `green` (fond FAB), `forest` (ombre iOS FAB), `white` (texte FAB)
 import { colors } from '@/constants/theme';
-// Système d'internationalisation et détection RTL
+// Système d'internationalisation : fournit `isRTL` pour placer le bouton flottant à gauche en arabe et à droite en FR/EN
 import { useTranslation } from '@/utils/i18n';
-// Composant d'en-tête de page standard
+// Barre d'en-tête standard Masrouf affichant le titre traduit, la flèche retour ou le bouton menu tiroir
 import { AppHeader } from './AppHeader';
 
 /**
@@ -77,18 +100,21 @@ export function Screen({
   const pad = width < 360 ? 14 : width > 480 ? 24 : 18;
 
   return (
+    // Enveloppe sécurisée plein écran sur fond crème évitant encoche haute et barre de navigation basse
     <SafeAreaView style={styles.root} edges={['top', 'bottom']}>
+      {/* Gestionnaire d'évitement du clavier virtuel (actif avec padding sur iOS) */}
       <KeyboardAvoidingView
         style={styles.keyboardContainer}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
+        {/* Colonne centrée limitée à 600px de largeur pour rester lisible sur tablette */}
         <View style={styles.centerWrapper}>
-          {/* En-tête de page unifié */}
+          {/* En-tête de page unifié aligné sur le même padding latéral `pad` que le contenu */}
           <View style={{ paddingHorizontal: pad, paddingTop: 4 }}>
             <AppHeader title={title} back={back} onBack={onBack} plain={plain} />
           </View>
 
-          {/* Zone de contenu principale défilable */}
+          {/* Zone de contenu principale défilable (marge basse augmentée à 120px si un FAB est affiché pour ne rien masquer) */}
           <ScrollView
             ref={scrollRef as any}
             contentContainerStyle={{
@@ -103,7 +129,7 @@ export function Screen({
             {children}
           </ScrollView>
 
-          {/* Bouton d'action flottant FAB optionnel */}
+          {/* Bouton d'action flottant FAB vert optionnel (ancré à droite en LTR ou à gauche en RTL arabe) */}
           {fab ? (
             <Pressable
               onPress={fab.onPress}
@@ -118,6 +144,7 @@ export function Screen({
               accessibilityRole="button"
               accessibilityLabel={fab.label}
             >
+              {/* Libellé blanc centré sur une ligne s'ajustant automatiquement si étroit */}
               <Text style={styles.fabText} numberOfLines={1} adjustsFontSizeToFit>{fab.label}</Text>
             </Pressable>
           ) : null}
@@ -131,7 +158,7 @@ const styles = StyleSheet.create({
   // Conteneur racine occupant tout l'espace écran avec fond écru
   root: {
     flex: 1,
-    // Couleur de fond crème chaleureuse signature de Masrouf (#F5F3ED)
+    // Couleur de fond crème chaleureuse signature de Masrouf (`colors.warm` = #FBFAF6)
     backgroundColor: colors.warm,
   },
   // Gestionnaire d'évitement de clavier pour que les champs restent toujours visibles

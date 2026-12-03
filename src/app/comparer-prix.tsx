@@ -22,22 +22,33 @@
  * - Deux lignes comparatives : 'Prix unitaire précédent' (ex: 1.450 DT / l) et 'Nouveau prix unitaire' (ex: 1.600 DT / l).
  * - Une pastille visuelle `PriceIndicator` verte (économie avec flèche vers le bas) ou rouge corail (inflation avec flèche vers le haut).
  * - La date et l'enseigne du précédent achat (ex: 'Monoprix · 02/11/2026').
- * - Le graphique vectoriel SVG `PriceChart` montrant la courbe d'évolution du prix au fil des mois.
+ * - Le graphique linéaire React Native `PriceChart` (vues `<View>`) montrant la courbe d'évolution du prix au fil des mois.
  * - Une ligne de simulation budgétaire affichant la consommation de l'enveloppe (rouge si dépassement).
  * - Un grand bouton vert 'Confirmer et enregistrer l'achat'.
  * - Un bouton secondaire clair 'Modifier l'achat' pour corriger une erreur de saisie.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture des paramètres d'achat transmis par le formulaire et redirections.
+ * - `react` : moteur JSX du composant fonctionnel.
+ * - `react-native` (`View`) : conteneur visuel pour l'alerte de budget manquant.
+ * - `@/components/Screen`, `@/components/Cards` (`ProductCard`, `InfoRow`), `@/components/PriceChart` (`PriceChart`).
+ * - `@/components/ui` (`AlertBanner`, `Button`, `EmptyState`, `Eyebrow`, `PriceIndicator`).
+ * - `@/state/store` (`useStore`), `@/state/selectors`, `@/utils/format`, `@/utils/i18n`.
  */
 
+// Hook `useLocalSearchParams` pour lire les données de l'achat transmises dans l'URL, et `useRouter` pour revenir ou rediriger vers `/confirmation` ou `/budget-mois`
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Bibliothèque React pour définir le composant d'écran et son arbre JSX
 import React from 'react';
+// Conteneur natif `View` utilisé ici pour regrouper verticalement la bannière d'alerte et le bouton d'action si aucun budget n'est défini
 import { View } from 'react-native';
-// Composants de cartes pour affichage synthétique et fiche produit
+// Composants de cartes : `ProductCard` affiche la fiche produit (photo/icône, nom, catégorie, prix unitaire) et `InfoRow` affiche chaque ligne clé/valeur (ancien/nouveau prix, date, magasin, total, budget)
 import { InfoRow, ProductCard } from '@/components/Cards';
-// Composant de tracé vectoriel du graphique d'évolution des prix
+// Composant `PriceChart` : trace à l'écran la carte blanche avec la courbe linéaire vert forêt des 6 derniers prix unitaires
 import { PriceChart } from '@/components/PriceChart';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran standard Masrouf : affiche la barre d'en-tête avec flèche retour, le fond crème (#FBFAF6) et le défilement SafeArea
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques UI : `AlertBanner` (bannière jaune d'avertissement), `Button` (boutons vert/menthe), `EmptyState` (carte d'erreur si données absentes), `Eyebrow` (surtitre gris), `PriceIndicator` (pastille verte/corail/or de variation de prix)
 import {
   AlertBanner,
   Button,
@@ -45,7 +56,7 @@ import {
   Eyebrow,
   PriceIndicator,
 } from '@/components/ui';
-// Sélecteurs de calcul financier SQLite (historique produit, dernier achat, simulation)
+// Sélecteurs SQLite : nom de catégorie, budget actif, dernier achat comparable, calcul d'écart de prix, historique des achats du produit, total dépensé par rayon et prix unitaire
 import {
   categoryName,
   currentBudget,
@@ -55,9 +66,9 @@ import {
   spentByCategory,
   unitOf,
 } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite : fournit `db`, le profil `me`, la période `selectedBudget` et `actions` (addPurchase / updatePurchase)
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul et formatage monétaire tunisien
+// Fonctions utilitaires de calcul et formatage monétaire tunisien (millimes, dates ISO/lisibles, mois abrégés, montants DT, prix unitaire)
 import {
   dt,
   fmtDate,
@@ -67,7 +78,7 @@ import {
   short,
   unitPrice,
 } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation (`t`) et détection du sens d'écriture droite-à-gauche (`isRTL` pour l'arabe)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -79,7 +90,7 @@ import { useTranslation } from '@/utils/i18n';
  * et effectue les calculs de variation monétaire et de pourcentage d'inflation.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- * La vue comparative complète avec la carte produit, la pastille d'inflation, le graphique SVG et le bouton vert de confirmation.
+ * La vue comparative complète avec la carte produit, la pastille d'inflation, le graphique `PriceChart` et le bouton vert de confirmation.
  */
 export default function ComparePriceScreen() {
   // Hook de navigation Expo Router
@@ -99,9 +110,11 @@ export default function ComparePriceScreen() {
   // Fonctions de traduction et sens de lecture
   const { t, isRTL } = useTranslation();
 
+  // Détection d'un profil Enfant (rôle ou type de compte 'child') qui dispose d'une allocation dédiée
   const isChildUser = me?.role === 'child' || me?.accountType === 'child';
+  // Budget de référence : priorité à la période sélectionnée par l'utilisateur, sinon budget en cours dans SQLite
   const activeBudget = selectedBudget ?? (me ? currentBudget(db, me.id) : null);
-  // Vérification de la présence d'un budget actif ou d'une allocation enfant
+  // Vérification de la présence d'un budget actif, d'un profil enfant ou d'une enveloppe/solde utilisateur avant d'autoriser l'enregistrement
   const hasBudget = Boolean(
     (selectedBudget && Number(selectedBudget.total) > 0) ||
     (activeBudget && Number(activeBudget.total) > 0) ||
@@ -115,13 +128,16 @@ export default function ComparePriceScreen() {
 
   // Recherche de l'article dans le catalogue SQLite
   const product = db.products.find((p) => p.id === q.productId);
+  // Conversion numérique du prix total payé et de la quantité achetée depuis les paramètres URL
   const price = Number(q.price);
   const quantity = Number(q.quantity);
 
-  // Sécurité : si l'une des données requises est corrompue ou manquante
+  // Sécurité : si l'article, la session ou les montants sont invalides, affiche une carte EmptyState avec bouton retour
   if (!product || !me || !Number.isFinite(price) || !(quantity > 0)) {
     return (
+      // Écran de secours avec titre traduit et flèche retour
       <Screen title={t('comparaison_prix_titre')} back>
+        {/* Carte d'état vide signalant qu'aucune donnée valide n'est à comparer */}
         <EmptyState
           title={t('rien_a_comparer')}
           actionLabel={t('retour')}
@@ -145,7 +161,7 @@ export default function ComparePriceScreen() {
       (p) => p.id !== editingId && p.unit !== q.unit
     ) && !prev;
 
-  // Préparation de la série de données historiques pour le tracé de la courbe SVG
+  // Préparation de la série de données historiques pour le tracé de la courbe linéaire
   const history = productPurchases(db, product.id)
     .filter((p) => p.id !== editingId && p.unit === q.unit)
     .map((p) => ({ date: p.date, v: unitOf(p) }));
@@ -161,12 +177,16 @@ export default function ComparePriceScreen() {
 
   // Simulation de l'impact de cet achat sur le budget de référence sélectionné
   const budget = selectedBudget ?? (me ? currentBudget(db, me.id) : null);
+  // Identifiant du rayon/catégorie auquel appartient le produit
   const catId = product.categoryId;
+  // Vérifie si la date de cet achat tombe à l'intérieur des bornes de la période budgétaire active
   const inBudget = !!budget && q.date >= budget.start && q.date <= budget.end;
+  // Montant simulé déjà consommé dans ce rayon (hors achat en cours d'édition) + prix de cet achat s'il appartient à la période
   const spentAfter = budget
     ? (spentByCategory(db, me.id, budget.start, budget.end, editingId)[catId] ??
         0) + (inBudget ? price : 0)
     : 0;
+  // Enveloppe maximale allouée pour cette catégorie dans le budget de référence
   const alloc = budget?.allocations[catId] ?? 0;
 
   /**
@@ -181,9 +201,10 @@ export default function ComparePriceScreen() {
    * Valide l'opération et bascule instantanément vers l'écran de félicitations.
    */
   const confirm = () => {
-    // Blocage strict : sauvegarde interdite sans période sélectionnée et budget alloué
+    // Blocage strict : sauvegarde interdite sans période sélectionnée et budget alloué (sauf profil enfant couvert par hasBudget)
     if (!hasBudget) return;
 
+    // Construction de l'objet normalisé d'achat à enregistrer dans la table `purchases`
     const values = {
       productId: product.id,
       price,
@@ -194,13 +215,13 @@ export default function ComparePriceScreen() {
     };
     let id = editingId;
     if (editingId) {
-      // Mise à jour de l'achat existant
+      // Mise à jour de l'achat existant dans SQLite
       actions.updatePurchase(editingId, values);
     } else {
-      // Création d'un nouvel achat
+      // Création d'un nouvel achat dans SQLite et récupération de son nouvel identifiant
       id = actions.addPurchase(values);
     }
-    // Redirection vers l'écran de confirmation avec transmission des montants
+    // Redirection vers l'écran de confirmation avec transmission des paramètres de l'opération
     router.replace({
       pathname: '/confirmation',
       params: {
@@ -280,7 +301,7 @@ export default function ComparePriceScreen() {
         />
       ) : null}
 
-      {/* Graphique vectoriel SVG traçant la courbe des prix unitaires */}
+      {/* Graphique linéaire React Native (`PriceChart`) traçant la courbe des prix unitaires */}
       <PriceChart
         title={t('votre_historique_prix')}
         unit={`DT / ${q.unit}`}
@@ -290,7 +311,7 @@ export default function ComparePriceScreen() {
       {/* Ligne récapitulative du montant total payé en caisse */}
       <InfoRow label={t('total_achat_label')} value={money(price)} />
 
-      {/* Ligne de simulation budgétaire : montre le nouveau total consommé dans l'enveloppe avec pourcentage */}
+      {/* Bloc de simulation budgétaire : si un budget existe, affiche la ligne de consommation prévisionnelle (rouge corail si dépassement) ; sinon affiche une bannière d'avertissement jaune et un bouton de création */}
       {hasBudget && budget ? (
         <InfoRow
           label={`${categoryName(db, catId)} (${t('budget_apres_enregistrement')})`}
@@ -299,11 +320,13 @@ export default function ComparePriceScreen() {
         />
       ) : (
         <View style={{ gap: 8, marginVertical: 6 }}>
+          {/* Bannière d'avertissement jaune ambré invitant à définir d'abord une période et un budget */}
           <AlertBanner
             tone="warning"
             title={t('selectionner_periode_et_budget_dabord')}
             detail={t('selectionner_periode_et_budget_detail')}
           />
+          {/* Bouton secondaire vert menthe redirigeant vers la configuration du budget mensuel */}
           <Button
             label={t('definir_periode_budget')}
             variant="secondary"

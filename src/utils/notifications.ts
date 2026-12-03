@@ -3,26 +3,45 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-UTIL-NOTIF
  * MODULE : Service de Notifications Locales Natives Expo et Gestionnaire d'Alertes Budgétaires
  *
- * RÔLE DU MODULE :
- * Gère l'intégralité du cycle de vie des notifications réelles envoyées sur le téléphone de l'utilisateur :
- * 1. Configuration du gestionnaire d'affichage Expo Notifications (`setNotificationHandler`).
- * 2. Création du canal de notification Android haute importance avec son et vibration.
- * 3. Demande explicite de permission système (`requestPermissionsAsync`).
- * 4. Déclenchement de vraies notifications locales sur l'appareil (même en arrière-plan ou fermée si supporté par l'OS).
- * 5. Prévention anti-doublon pour éviter de spammer l'utilisateur sur une même période ou une même journée.
- * 6. Explication de l'absence de push distant : Masrouf étant une application locale décentralisée sans serveur backend,
- *    les notifications locales natives sont la solution officielle, sécurisée et respectueuse de la vie privée.
+ * MISSION DU FICHIER :
+ *   Centraliser la configuration, la demande d'autorisation, le déclenchement natif
+ *   et l'analyse métier des alertes financières de Masrouf sur le smartphone de l'utilisateur.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Gère l'intégralité du cycle de vie des notifications réelles envoyées sur le téléphone :
+ *   1. Configuration du gestionnaire d'affichage Expo Notifications (`setNotificationHandler`).
+ *   2. Création du canal de notification Android haute importance avec son, LED et vibration.
+ *   3. Demande explicite de permission système (`requestPermissionsAsync`).
+ *   4. Déclenchement de vraies notifications locales sur l'appareil (bannière, son, vibration, pastille badge).
+ *   5. Prévention anti-doublon et anti-rebond pour éviter de spammer l'utilisateur sur une même période.
+ *   6. Évaluation des seuils budgétaires (50 %, 80 %, 100 % global et par catégorie, fin de période ≤ 3 jours).
+ *   7. Explication de l'absence de push distant : Masrouf étant une application locale décentralisée sans serveur backend,
+ *      les notifications locales natives sont la solution officielle, sécurisée et respectueuse de la vie privée.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT INTERFACE :
+ *   - Déclenche la boîte de dialogue système "Autoriser Masrouf à envoyer des notifications".
+ *   - Affiche des bannières natives flottantes en haut de l'écran du téléphone avec son et vibration.
+ *   - Met à jour la pastille numérique (+1, etc.) sur l'icône de l'application Masrouf.
+ *   - Enregistre simultanément des alertes détaillées (montants, conseils) dans le centre de notifications in-app (`notifs.tsx`).
+ *   - Sur Web : journalise un message `[NOTIFICATION-WEB]` dans la console sans provoquer d'erreur.
+ *
+ * LIBRAIRIES ET MODULES UTILISÉS :
+ *   - `expo-notifications` : bannières système, permissions iOS/Android, canal Android, badge d'icône.
+ *   - `expo-constants` : détection d'Expo Go pour éviter l'erreur de création de canal en client StoreClient.
+ *   - `react-native` (`Platform`) : adaptation stricte Android / iOS / Web.
+ *   - `@/state/types` : typage des budgets, dépenses, achats, catégories et notifications internes.
+ *   - `./format` (`fmtRange`, `money`, `todayISO`) : formatage des dates et montants DT dans les messages affichés.
  */
 
-// Importation de la bibliothèque officielle Expo Notifications
+// `expo-notifications` : déclenche sur mobile les bannières popup natives, le son/vibration, la boîte de permission OS, le canal Android haute importance et le compteur badge sur l'icône de l'application
 import * as Notifications from 'expo-notifications';
-// Détection de l'environnement d'exécution (Expo Go vs build autonome)
+// `expo-constants` (`ExecutionEnvironment`) : détecte si l'app tourne dans Expo Go (StoreClient) afin d'ignorer la création du canal Android qui y est instable
 import Constants, { ExecutionEnvironment } from 'expo-constants';
-// Détection de la plateforme d'exécution (Android, iOS ou Web)
+// `Platform` (`react-native`) : distingue Android, iOS et Web (sur Web les API natives sont désactivées et simulées en console ; sur Android un `channelId` est requis)
 import { Platform } from 'react-native';
-// Types métier TypeScript de l'application
+// Types métier TypeScript structurant les budgets, catégories, achats, dépenses et notifications internes affichées dans la cloche d'alertes
 import type { Budget, Category, DB, Expense, InAppNotification, Product, Purchase } from '@/state/types';
-// Fonctions utilitaires de calcul monétaire et de formatage
+// Utilitaires de formatage : `fmtRange` formate la plage de dates lisible dans la notification, `money` formate les montants en DT, `todayISO` fournit la date du jour pour calculer la fin de période
 import { fmtRange, money, todayISO } from './format';
 
 // ------------------------------------------------------------
@@ -202,20 +221,32 @@ export async function sendPhoneNotification(params: {
 
     // Déclenchement immédiat de la notification locale sur le smartphone avec son et bannière
     const id = await Notifications.scheduleNotificationAsync({
+      // Contenu visuel et sonore affiché dans la bannière système du téléphone
       content: {
+        // Titre en gras en haut de la notification
         title: params.title,
+        // Texte explicatif détaillant montants et recommandations
         body: params.body,
+        // Métadonnées attachées pour le routage ou l'inspection au clic
         data: params.data ?? {},
+        // Son système par défaut lors de l'apparition
         sound: 'default',
+        // Valeur numérique affichée sur le badge de l'icône
         badge: nextBadge,
+        // Motif de vibration tactile
         vibrate: [0, 250, 250, 250],
+        // Priorité maximale pour affichage immédiat en tête de liste
         priority: 'max',
+        // Couleur d'accentuation vert forêt de l'icône sur Android
         color: '#1B4332',
       } as any,
+      // Sur Android : rattache au canal haute importance créé ; sur iOS : déclenchement immédiat (null)
       trigger: Platform.OS === 'android' ? ({ channelId: 'masrouf_budget' } as any) : null,
     });
+    // Renvoie l'identifiant unique généré par Expo Notifications
     return id;
   } catch (err) {
+    // Log discret si le système refuse ou échoue à planifier la notification
     console.warn('Notification schedule error:', err);
     return null;
   }
@@ -224,28 +255,46 @@ export async function sendPhoneNotification(params: {
 /**
  * MISSION DE LA FONCTION : syncPhoneBadgeCount
  *   Synchronise la pastille numérique de l'icône de l'application avec le nombre réel d'alertes non lues.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Appelée lorsque l'utilisateur marque ses alertes comme lues dans le centre de notifications
+ *   afin d'effacer ou décrémenter le badge sur l'écran d'accueil du téléphone.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Met à jour (ou fait disparaître si 0) le chiffre rouge sur l'icône Masrouf du lanceur Android/iOS.
  */
 export async function syncPhoneBadgeCount(count: number): Promise<void> {
+  // Pas de badge natif d'icône sur navigateur Web
   if (Platform.OS === 'web') return;
   try {
+    // Borne à 0 minimum pour éviter toute valeur négative invalide
     await Notifications.setBadgeCountAsync(Math.max(0, count));
   } catch (err) {
-    // Silencieux
+    // Échec silencieux si le lanceur du téléphone ne supporte pas les badges
   }
 }
 
 /**
- * Interface des paramètres d'évaluation budgétaire pour génération d'alertes.
+ * Interface des paramètres d'évaluation budgétaire pour génération d'alertes automatiques.
  */
 export interface BudgetAlertCheckParams {
+  // Identifiant du compte utilisateur propriétaire du budget
   userId: string;
+  // Période budgétaire active à contrôler (total, dates début/fin, allocations par catégorie)
   budget: Budget;
+  // Montant total déjà dépensé sur cette période en Dinars Tunisiens
   spent: number;
+  // Historique des notifications déjà générées (utilisé pour éviter les doublons)
   existingNotifications: InAppNotification[];
+  // Callback créant l'alerte persistante dans le centre de notifications in-app
   onTriggerNotification: (n: Omit<InAppNotification, 'id' | 'createdAt'>) => void;
+  // Liste optionnelle des achats de produits pour calculer la consommation par catégorie
   purchases?: Purchase[];
+  // Liste optionnelle des dépenses directes pour calculer la consommation par catégorie
   expenses?: Expense[];
+  // Référentiel des catégories afin d'afficher leur nom lisible dans les alertes
   categories?: Category[];
+  // Référentiel des produits permettant de retrouver la catégorie de chaque achat
   products?: Product[];
 }
 
@@ -253,14 +302,17 @@ export interface BudgetAlertCheckParams {
  * MISSION DE LA FONCTION : evaluateBudgetAlerts
  *   Analyse mathématiquement l'état d'un budget par rapport aux dépenses réelles
  *   et déclenche les notifications sur le smartphone pour les événements clés :
- *   1. Seuil de 80% atteint au niveau global (alerte préventive).
- *   2. Seuil de 100% dépassé au niveau global (alerte critique de dépassement).
- *   3. Fin de période imminente (dans les 3 derniers jours).
- *   4. Alertes par catégorie allouée : 80% et 100% / dépassement de l'enveloppe de catégorie.
+ *   1. Seuil de 50 % (évolution), 80 % (prévention) et 100 % (dépassement) au niveau global.
+ *   2. Fin de période imminente (dans les 3 derniers jours).
+ *   3. Alertes par catégorie allouée : 80 % et 100 % / dépassement de l'enveloppe de catégorie.
  *
  * RÔLE DANS L'APPLICATION :
  *   Surveille en permanence le budget sélectionné lors de chaque ajout ou modification de transaction.
  *   Empêche les doublons en vérifiant la liste des notifications déjà émises pour ce cycle.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Déclenche des bannières système sur le téléphone et ajoute des cartes d'alerte détaillées
+ *   dans l'écran Notifications (cloche en haut à droite).
  */
 export function evaluateBudgetAlerts({
   userId,
@@ -328,22 +380,29 @@ export function evaluateBudgetAlerts({
     // ------------------------------------------------------------
     // CAS 2 : ALERTE 80% DU BUDGET ATTEINT (Prévention)
     // ------------------------------------------------------------
+    // Vérifie qu'une alerte 80% n'a pas déjà été émise sur ce budget
     const alreadySent80 = existingNotifications.some(
       (n) => n.userId === userId && n.periodId === budget.id && n.type === 'alert_80'
     );
 
     if (!alreadySent80) {
+      // Solde restant avant d'atteindre 100%
       const remain = budget.total - spent;
+      // Titre préventif avec icône cloche
       const title = 'Seuil d’alerte : 80% du budget atteint 🔔';
+      // Corps précisant le pourcentage exact et le reste disponible
       const body = `Période ${periodLabel} : Vous avez consommé ${(ratio * 100).toFixed(1)}% de votre budget (${money(spent)} sur ${money(budget.total)}). Il vous reste ${money(remain)}. Action conseillée : Modérez vos dépenses quotidiennes pour terminer la période sereinement.`;
+      // Conseil pratique affiché dans la carte de notification interne
       const actionRecommended = 'Surveillez vos achats au supermarché et privilégiez les produits essentiels.';
 
+      // Envoi de la bannière système mobile
       sendPhoneNotification({
         title,
         body,
         data: { type: 'alert_80', budgetId: budget.id, spent, total: budget.total },
       });
 
+      // Sauvegarde de l'alerte dans le centre de notifications in-app
       onTriggerNotification({
         userId,
         type: 'alert_80',
@@ -361,22 +420,29 @@ export function evaluateBudgetAlerts({
     // ------------------------------------------------------------
     // CAS 2b : ÉVOLUTION DE LA CONSOMMATION : 50% DU BUDGET ATTEINT
     // ------------------------------------------------------------
+    // Vérification anti-doublon pour le palier informatif des 50%
     const alreadySent50 = existingNotifications.some(
       (n) => n.userId === userId && n.periodId === budget.id && n.type === 'alert_50'
     );
 
     if (!alreadySent50) {
+      // Reste à dépenser pour la seconde moitié du cycle
       const remain = budget.total - spent;
+      // Titre informatif avec icône graphique
       const title = 'Évolution du budget : 50% consommé 📊';
+      // Corps rassurant avec le pourcentage arrondi et le reste
       const body = `Période ${periodLabel} : Vous avez atteint la moitié de votre budget (${(ratio * 100).toFixed(0)}% consommé, soit ${money(spent)} sur ${money(budget.total)}). Il vous reste ${money(remain)} pour la suite.`;
+      // Conseil positif de suivi
       const actionRecommended = 'Votre rythme de consommation est bien maîtrisé. Continuez à suivre vos dépenses.';
 
+      // Envoi sur le smartphone
       sendPhoneNotification({
         title,
         body,
         data: { type: 'alert_50', budgetId: budget.id, spent, total: budget.total },
       });
 
+      // Enregistrement dans le journal in-app
       onTriggerNotification({
         userId,
         type: 'alert_50',
@@ -395,27 +461,37 @@ export function evaluateBudgetAlerts({
   // ------------------------------------------------------------
   // CAS 3 : FIN DE PÉRIODE BUDGÉTAIRE IMMINENTE (≤ 3 jours restants)
   // ------------------------------------------------------------
+  // Conversion de la date du jour et de la date de fin en objets Date
   const dToday = new Date(today);
   const dEnd = new Date(budget.end);
+  // Calcul du nombre de jours calendaires restants avant expiration
   const diffDays = Math.ceil((dEnd.getTime() - dToday.getTime()) / (1000 * 3600 * 24));
 
+  // Déclenchement uniquement dans les 3 derniers jours si la période a déjà commencé
   if (diffDays >= 0 && diffDays <= 3 && today >= budget.start) {
+    // Vérification anti-doublon pour l'alerte de fin de période
     const alreadySentEnd = existingNotifications.some(
       (n) => n.userId === userId && n.periodId === budget.id && n.type === 'period_end'
     );
 
     if (!alreadySentEnd) {
+      // Montant encore disponible (borné à 0 si déjà dépassé)
       const remain = Math.max(0, budget.total - spent);
+      // Titre avec sablier
       const title = 'Fin de période budgétaire imminente ⏳';
+      // Corps adaptant "aujourd'hui", "1 jour" ou "X jours"
       const body = `Votre période ${periodLabel} se termine dans ${diffDays === 0 ? "aujourd'hui" : diffDays === 1 ? '1 jour' : `${diffDays} jours`}. Montant restant disponible : ${money(remain)}. Action conseillée : Préparez dès maintenant votre prochaine période de budget.`;
+      // Recommandation affichée sous l'alerte
       const actionRecommended = 'Planifiez vos prochaines enveloppes budgétaires dans le calendrier.';
 
+      // Envoi natif mobile
       sendPhoneNotification({
         title,
         body,
         data: { type: 'period_end', budgetId: budget.id, diffDays },
       });
 
+      // Ajout dans l'historique des notifications de l'application
       onTriggerNotification({
         userId,
         type: 'period_end',
@@ -435,14 +511,17 @@ export function evaluateBudgetAlerts({
   // CAS 4 : ALERTES SUR LES ENVELOPPES ALLOUÉES AUX CATÉGORIES
   // ------------------------------------------------------------
   if (budget.allocations && purchases && expenses) {
+    // Parcours de chaque enveloppe configurée sur la période
     for (const [catId, allocAmount] of Object.entries(budget.allocations)) {
       const allocated = Number(allocAmount) || 0;
+      // Ignore les catégories sans enveloppe positive définie
       if (allocated <= 0) continue;
 
+      // Recherche du nom lisible de la catégorie
       const catObj = categories?.find((c) => c.id === catId);
       const catName = catObj?.name || catId;
 
-      // Calcul des dépenses pour cette catégorie dans cette période
+      // Calcul des dépenses pour cette catégorie dans cette période (achats catalogue)
       const pCat = purchases
         .filter((p) => {
           if (p.userId !== userId || p.date < budget.start || p.date > budget.end) return false;
@@ -451,10 +530,12 @@ export function evaluateBudgetAlerts({
         })
         .reduce((sum, p) => sum + p.price, 0);
 
+      // Somme des dépenses directes rattachées à la même catégorie sur la période
       const eCat = expenses
         .filter((e) => e.userId === userId && e.date >= budget.start && e.date <= budget.end && e.categoryId === catId)
         .reduce((sum, e) => sum + e.amount, 0);
 
+      // Total consommé dans cette catégorie et ratio par rapport à son enveloppe
       const totalCatSpent = pCat + eCat;
       const catRatio = totalCatSpent / allocated;
 
@@ -469,17 +550,20 @@ export function evaluateBudgetAlerts({
         );
 
         if (!alreadySentCat100) {
+          // Montant excédentaire dans la catégorie
           const over = totalCatSpent - allocated;
           const title = `Dépassement : Catégorie "${catName}" ⚠️`;
           const body = `Période ${periodLabel} : Le budget alloué à "${catName}" (${money(allocated)}) a été dépassé de ${money(over)} (Dépensé : ${money(totalCatSpent)}). Pensez à rééquilibrer vos dépenses.`;
           const actionRecommended = `Ajustez vos allocations ou limitez les prochains achats dans le rayon ${catName}.`;
 
+          // Envoi notification mobile
           sendPhoneNotification({
             title,
             body,
             data: { type: 'category_alert_100', budgetId: budget.id, categoryId: catId, totalCatSpent, allocated },
           });
 
+          // Enregistrement in-app avec identifiant et nom de catégorie
           onTriggerNotification({
             userId,
             type: 'category_alert_100',
@@ -506,17 +590,20 @@ export function evaluateBudgetAlerts({
         );
 
         if (!alreadySentCat80) {
+          // Reste disponible sur l'enveloppe de cette catégorie
           const remain = allocated - totalCatSpent;
           const title = `Alerte 80% : Catégorie "${catName}" 🔔`;
           const body = `Période ${periodLabel} : Vous avez consommé ${(catRatio * 100).toFixed(0)}% du budget alloué à "${catName}" (${money(totalCatSpent)} sur ${money(allocated)}). Il vous reste ${money(remain)}.`;
           const actionRecommended = `Surveillez vos achats dans la catégorie ${catName} pour ne pas dépasser votre enveloppe.`;
 
+          // Envoi notification mobile
           sendPhoneNotification({
             title,
             body,
             data: { type: 'category_alert_80', budgetId: budget.id, categoryId: catId, totalCatSpent, allocated },
           });
 
+          // Enregistrement dans le centre d'alertes
           onTriggerNotification({
             userId,
             type: 'category_alert_80',
@@ -546,6 +633,8 @@ let lastBudgetNotifyTime = 0;
  *   Envoie une notification sur le smartphone lorsqu'un budget est créé ou modifié.
  * RÔLE DANS L'APPLICATION :
  *   Confirme à l'utilisateur la prise en compte de sa modification de plafond budgétaire.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Une bannière système confirmant la création ou mise à jour du budget en DT et une entrée dans l'historique des alertes.
  */
 export function notifyBudgetChange(
   userId: string,
@@ -553,6 +642,7 @@ export function notifyBudgetChange(
   isCreation: boolean,
   onTriggerNotification: (n: Omit<InAppNotification, 'id' | 'createdAt'>) => void
 ): void {
+  // Clé composite permettant de filtrer deux déclenchements identiques à moins de 2,5 secondes d'intervalle
   const now = Date.now();
   const key = `${userId}_${budget.id}_${budget.total}_${isCreation}`;
   if (key === lastBudgetNotifyKey && now - lastBudgetNotifyTime < 2500) {
@@ -561,22 +651,26 @@ export function notifyBudgetChange(
   lastBudgetNotifyKey = key;
   lastBudgetNotifyTime = now;
 
+  // Formatage de la plage de dates et adaptation du titre selon création/modification
   const periodLabel = fmtRange(budget.start, budget.end);
   const title = isCreation
     ? 'Nouvelle période budgétaire créée 📅'
     : 'Période budgétaire modifiée 🔄';
   
+  // Comptage des catégories dotées d'une enveloppe positive
   const allocCount = Object.keys(budget.allocations || {}).filter((k) => (budget.allocations?.[k] ?? 0) > 0).length;
   const allocInfo = allocCount > 0 ? ` réparti sur ${allocCount} catégorie(s)` : '';
   const body = `Le budget pour la période ${periodLabel} a été fixé à ${money(budget.total)}${allocInfo}. Toutes vos jauges et enveloppes sont actives.`;
   const actionRecommended = 'Consultez votre tableau de bord d’accueil pour suivre l’évolution de vos dépenses.';
 
+  // Notification native sur smartphone
   sendPhoneNotification({
     title,
     body,
     data: { type: 'budget_change', budgetId: budget.id, total: budget.total },
   });
 
+  // Ajout dans le centre de notifications interne
   onTriggerNotification({
     userId,
     type: 'budget_change',
@@ -594,6 +688,10 @@ export function notifyBudgetChange(
 /**
  * MISSION DE LA FONCTION : notifyNewPurchase
  *   Envoie une notification lorsqu'un nouvel achat de produit est enregistré.
+ * RÔLE DANS L'APPLICATION :
+ *   Fournit un accusé visuel immédiat confirmant l'impact de l'achat sur le budget en cours.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Bannière système affichant le nom du produit, son prix, le magasin éventuel et la catégorie.
  */
 export function notifyNewPurchase({
   userId,
@@ -610,17 +708,20 @@ export function notifyNewPurchase({
   store?: string;
   onTriggerNotification: (n: Omit<InAppNotification, 'id' | 'createdAt'>) => void;
 }): void {
+  // Construction du titre et du message descriptif incluant l'enseigne si renseignée
   const title = 'Nouvel achat enregistré 🛒';
   const storeInfo = store ? ` chez ${store}` : '';
   const body = `Achat de "${productName}" (${money(price)})${storeInfo} dans la catégorie "${categoryName}" ajouté à vos dépenses.`;
   const actionRecommended = 'Vos jauges de consommation ont été actualisées en temps réel.';
 
+  // Envoi sur le smartphone
   sendPhoneNotification({
     title,
     body,
     data: { type: 'new_purchase', price, productName, categoryName },
   });
 
+  // Enregistrement dans la liste in-app des alertes
   onTriggerNotification({
     userId,
     type: 'new_purchase',
@@ -636,6 +737,10 @@ export function notifyNewPurchase({
 /**
  * MISSION DE LA FONCTION : notifyNewExpense
  *   Envoie une notification lorsqu'une nouvelle dépense directe est enregistrée.
+ * RÔLE DANS L'APPLICATION :
+ *   Confirme l'ajout d'une facture ou dépense ponctuelle et notifie l'actualisation du solde.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Bannière système affichant l'intitulé de la dépense, le montant en DT et sa catégorie.
  */
 export function notifyNewExpense({
   userId,
@@ -650,16 +755,19 @@ export function notifyNewExpense({
   amount: number;
   onTriggerNotification: (n: Omit<InAppNotification, 'id' | 'createdAt'>) => void;
 }): void {
+  // Construction du libellé de notification
   const notifTitle = 'Nouvelle dépense enregistrée 🧾';
   const body = `Dépense de "${expenseTitle}" (${money(amount)}) dans la catégorie "${categoryName}" ajoutée à votre consommation.`;
   const actionRecommended = 'Votre solde et vos jauges budgétaires ont été mis à jour.';
 
+  // Envoi sur le smartphone
   sendPhoneNotification({
     title: notifTitle,
     body,
     data: { type: 'new_expense', amount, title: expenseTitle, categoryName },
   });
 
+  // Enregistrement dans la liste interne des alertes
   onTriggerNotification({
     userId,
     type: 'new_expense',

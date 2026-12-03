@@ -20,9 +20,17 @@
  * - Le libellé en petit au-dessus et le texte tapé en grand et lisible au centre.
  * - Le texte d'exemple (placeholder) grisé `#9AA9A3`.
  * - Une bordure rouge corail vif (#DC7770) si une erreur est détectée avec le message en rouge en dessous.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : définition du composant fonctionnel JSX `Input`.
+ * - `react-native` (`View`, `Text`, `TextInput`, `KeyboardTypeOptions`, `StyleSheet`) : boîte blanche bordée, libellé et aides textuelles, champ de saisie clavier natif, typage des claviers mobiles et styles.
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs (`white`, `border`, `coral`, `muted`, `forest`) et arrondi `radius.control`.
+ * - `@/utils/i18n` (`useTranslation`) : détection `isRTL` pour aligner libellé, saisie et messages d'erreur/aide à droite en arabe.
  */
 
+// Noyau React : permet de déclarer le composant fonctionnel JSX Input
 import React from 'react';
+// Primitives React Native : View pour l'enveloppe et la boîte bordée, Text pour libellé/erreur/aide, TextInput pour la saisie native, KeyboardTypeOptions pour typer le clavier virtuel, StyleSheet pour les styles
 import {
   KeyboardTypeOptions,
   StyleSheet,
@@ -30,9 +38,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
-// Constantes de thème (couleurs vert forêt, blanc, corail, bordures et arrondis)
+// Constantes de thème : fournit les couleurs de boîte/bordure/erreur/texte (white, border, coral, muted, forest) et l'arrondi standard (radius.control)
 import { colors, radius } from '@/constants/theme';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation : fournit isRTL pour adapter l'alignement et le sens d'écriture (rtl/ltr) du libellé, du champ et des notes
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -90,8 +98,9 @@ export function Input({
   const { isRTL } = useTranslation();
 
   return (
+    // Conteneur racine regroupant la boîte de saisie et l'éventuel message d'erreur ou d'aide en dessous
     <View>
-      {/* Boîte conteneur du champ de saisie */}
+      {/* Boîte conteneur du champ de saisie (bordure corail en cas d'erreur, opacité 0.6 si lecture seule) */}
       <View
         style={[
           styles.box,
@@ -101,7 +110,7 @@ export function Input({
           !editable && { opacity: 0.6 },
         ]}
       >
-        {/* Libellé supérieur discret */}
+        {/* Libellé supérieur discret (11px gris ardoise) aligné à droite en RTL ou à gauche en LTR */}
         <Text
           style={[
             styles.label,
@@ -114,7 +123,7 @@ export function Input({
           {label}
         </Text>
 
-        {/* Champ de saisie textuelle natif */}
+        {/* Champ de saisie textuelle natif sans autocorrection, avec placeholder grisé #9AA9A3 et direction RTL/LTR */}
         <TextInput
           style={[
             styles.input,
@@ -136,8 +145,9 @@ export function Input({
         />
       </View>
 
-      {/* Message contextuel sous la boîte : erreur rouge prioritaire ou note d'aide grise */}
+      {/* Message contextuel sous la boîte : erreur rouge prioritaire ou note d'aide grise (rien si aucun des deux) */}
       {error ? (
+        /* Texte d'erreur rouge corail affiché sous la boîte */
         <Text
           style={[
             styles.error,
@@ -150,6 +160,7 @@ export function Input({
           {error}
         </Text>
       ) : hint ? (
+        /* Texte d'aide discret gris ardoise affiché sous la boîte en l'absence d'erreur */
         <Text
           style={[
             styles.hint,

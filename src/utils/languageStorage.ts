@@ -1,25 +1,35 @@
 // ============================================================
 // FICHIER : src/utils/languageStorage.ts
-// RÔLE DANS L'APPLICATION :
-//   Module indépendant de gestion et de persistance du choix de langue.
+// MISSION DU FICHIER :
+//   Module indépendant de gestion, d'orientation directionnelle (LTR/RTL)
+//   et de persistance du choix de langue de l'utilisateur avant et pendant sa session.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
 //   Ce module est extrait pour briser le cycle de dépendances circulaires
 //   (Require cycle) entre le store global (store.tsx) et le moteur de traduction (i18n.ts).
+//   Il sert de registre central neutre accessible aussi bien aux composants React
+//   qu'aux fonctions utilitaires pures (formatage, PDF, etc.).
 //
 // ANALOGIE DE LA VIE RÉELLE :
 //   Comme un badge d'identification linguistique neutre :
 //   plutôt que le magasin central et l'interprète s'interrogent mutuellement en boucle,
 //   ils consultent tous deux ce registre indépendant pour savoir en quelle langue parler.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
-//   Permet de mémoriser durablement la langue choisie par l'utilisateur
-//   (français, anglais, arabe) dès l'écran d'accueil/connexion, d'orienter
-//   le sens de l'interface (LTR pour le français/anglais, RTL pour l'arabe)
-//   sans aucun avertissement "Require cycle" dans la console Metro.
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT SUR L'INTERFACE :
+//   - Permet de mémoriser durablement la langue choisie (Français, Arabe, Anglais)
+//     dès l'écran de bienvenue/connexion et au redémarrage de l'application.
+//   - Oriente dynamiquement le sens de l'interface (LTR pour Français/Anglais,
+//     RTL pour l'Arabe : alignement des textes à droite et inversion du tiroir latéral)
+//     sans avertissement "Require cycle" dans la console Metro.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `react-native` (`I18nManager`, `Platform`) : inversion globale de mise en page RTL et détection Web/Mobile.
+//   - `expo-secure-store` : sauvegarde chiffrée native du choix de langue sur Android et iOS.
 // ============================================================
 
-// Détection de la plateforme d'exécution (Android, iOS ou Web)
+// `I18nManager` : pilote l'inversion visuelle droite-à-gauche (RTL) de toute l'interface lors du passage à l'arabe ; `Platform` : distingue le Web (qui utilise `window.localStorage`) du mobile Android/iOS (qui utilise `SecureStore`)
 import { I18nManager, Platform } from 'react-native';
-// Coffre-fort sécurisé natif sur mobile pour persister la langue choisie
+// `expo-secure-store` : coffre-fort chiffré natif sur mobile pour persister la langue choisie avant connexion afin que l'écran d'accueil s'affiche immédiatement dans la bonne langue au prochain lancement
 import * as SecureStore from 'expo-secure-store';
 
 // Type représentant les trois langues officielles supportées par Masrouf

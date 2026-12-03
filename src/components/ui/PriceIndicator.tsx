@@ -3,6 +3,10 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-057
  * COMPOSANT : PriceIndicator (Pastille Visuelle de Variation de Prix)
  *
+ * MISSION DU FICHIER :
+ * Afficher immédiatement la comparaison entre le prix unitaire d'un achat courant et le
+ * précédent relevé enregistré pour le même produit et la même unité.
+ *
  * RÔLE DU COMPOSANT :
  * Compare le prix unitaire d'un achat avec le relevé précédent pour le même produit et la même unité :
  * - Si premier achat (`change === null`) : pastille vert menthe douce avec icône étincelles `sparkles`.
@@ -10,21 +14,37 @@
  * - Si hausse de prix (`change.direction === 'up'`) : rose corail avec flèche montante (`trending-up`), libellé "Plus cher que la dernière fois".
  * - Si prix identique (`change.direction === 'same'`) : or ambré avec trait horizontal (`remove`), libellé "Même prix que la dernière fois".
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Cartouche arrondi affichant la variation absolue en dinars tunisiens (ex: −0.350 DT / L)
- * et le pourcentage relatif (ex: −2.4%), avec support bidirectionnel RTL.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Aide l'utilisateur lors de la saisie ou de la consultation des achats/courses à repérer
+ * instantanément l'inflation ou les économies réalisées par produit et par unité physique.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ * Cartouche arrondi affichant l'icône de tendance, le verdict traduit, la variation absolue en
+ * dinars tunisiens (ex: −0.350 DT / L) et le pourcentage relatif (ex: −2.4%), avec support bidirectionnel RTL.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : définition du composant fonctionnel JSX `PriceIndicator`.
+ * - `react-native` (`View`, `Text`, `StyleSheet`) : cartouche coloré, colonne de textes et styles natifs.
+ * - `@expo/vector-icons` (`Ionicons`) : icône vectorielle d'état (`sparkles`, `trending-down`, `trending-up`, `remove`).
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs sémantiques (`mint`, `green`, `coralSoft`, `goldSoft`) et arrondi `radius.card`.
+ * - `@/state/selectors` (`PriceChange`) : type métier contenant `direction`, `diff` et `pct`.
+ * - `@/utils/format` (`dt`) : formatage de l'écart absolu en dinars tunisiens.
+ * - `@/utils/i18n` (`useTranslation`) : libellés traduits (`t`) et direction RTL (`isRTL`).
  */
 
+// Librairie d'icônes vectorielles : affiche le pictogramme de tendance (20px pour premier achat, 22px pour hausse/baisse/stabilité)
 import { Ionicons } from '@expo/vector-icons';
+// Noyau React : permet de déclarer le composant fonctionnel JSX PriceIndicator
 import React from 'react';
+// Primitives React Native : View pour le cartouche coloré et le bloc texte, Text pour le verdict et l'écart chiffré, StyleSheet pour les styles natifs
 import { StyleSheet, Text, View } from 'react-native';
-// Constantes de thème
+// Constantes de thème : fournit les fonds et couleurs sémantiques (mint, green, coralSoft, goldSoft) ainsi que radius.card
 import { colors, radius } from '@/constants/theme';
-// Type métier représentant une variation de prix
+// Type métier représentant une variation de prix unitaire (direction, écart absolu diff, pourcentage pct)
 import type { PriceChange } from '@/state/selectors';
-// Formatage monétaire
+// Formatage monétaire : convertit la valeur absolue de la différence de prix en dinars tunisiens (DT)
 import { dt } from '@/utils/format';
-// Système d'internationalisation et détection RTL
+// Système d'internationalisation : fournit t() pour les messages traduits et isRTL pour inverser la rangée et l'alignement en arabe
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -38,7 +58,15 @@ interface Props {
 }
 
 /**
- * Indicateur visuel d'évolution de prix unitaire.
+ * MISSION DU COMPOSANT :
+ * Traduire visuellement l'évolution d'un prix unitaire sous forme de pastille bilingue.
+ *
+ * RÔLE DANS L'APPLICATION :
+ * Affiche soit une pastille d'accueil pour un premier achat, soit un bloc de comparaison
+ * chiffrée (tendance, écart en DT par unité et pourcentage).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * Un bandeau coloré arrondi (menthe, corail ou or) avec icône Ionicons et 1 ou 2 lignes de texte.
  */
 export function PriceIndicator({ change, unitLabel }: Props) {
   // Hook d'internationalisation pour adapter l'orientation en mode RTL (arabe)

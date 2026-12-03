@@ -1,5 +1,30 @@
 // ============================================================
 // FICHIER : src/state/sqlite-bridge.ts
+// MISSION DU FICHIER :
+//   Assurer la passerelle de persistance bidirectionnelle entre l'état React
+//   en mémoire (`DB` dans `store.tsx`) et la base SQLite physique locale (`masrouf.db`).
+//
+// DANS QUOI IL AIDE :
+//   - Au démarrage (`loadDBFromSQLite`), initialise le schéma SQLite, nettoie et
+//     harmonise les catégories (notamment la déduplication canonique de « Enfant »),
+//     garantit la présence des 3 comptes de test, puis hydrate l'ensemble des entités.
+//   - À chaque action utilisateur (`sqliteAdd*`, `sqliteUpdate*`, `sqliteSave*`,
+//     `sqliteDelete*`), répercute immédiatement la mutation dans les tables SQLite
+//     relationnelles pour empêcher toute perte de données lors d'un redémarrage.
+//
+// IMPACT SUR L'INTERFACE :
+//   - Préserve d'une session à l'autre tous les éléments affichés à l'écran : profils
+//     (utilisateur, parent, enfant), catégories personnalisées, budgets et enveloppes,
+//     produits avec photos, tickets d'achats, dépenses, notifications et espace familial.
+//   - Garantit qu'aucun écran ne perd ses chiffres après fermeture complète de l'app.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `@/db/database` (`db`, `initDatabase`) : client `expo-sqlite` synchrone et DDL de création des tables.
+//   - `./types` : types TypeScript stricts vers lesquels les lignes SQL brutes sont converties.
+//   - `@/utils/security` (`hashPassword`) : hachage SHA-256 des mots de passe initiaux en base.
+//   - `@/utils/format` (`getExactMonthBounds`, `todayISO`, `uid`) : bornes de dates mensuelles et horodatages.
+//   - `@/utils/categoryMatching` : détection et normalisation canonique de la catégorie « Enfant ».
+//
 // RÔLE    : Passerelle de persistance bidirectionnelle entre l'état
 //           en mémoire de l'application (React Context / Store)
 //           et la base de données SQLite locale physique (masrouf.db).
@@ -17,7 +42,11 @@
 //      Toutes les entités créées ou modifiées sont fidèlement sauvegardées dans SQLite avec leurs identifiants.
 // ============================================================
 
+// Connexion SQLite physique (`db`) et initialiseur du schéma relationnel (`initDatabase`) :
+// exécute toutes les requêtes synchrones `getAllSync` / `getFirstSync` / `runSync` sur `masrouf.db`.
 import { db, initDatabase } from '@/db/database';
+// Contrats TypeScript du domaine métier : assurent le mapping strict entre les colonnes SQLite
+// (snake_case) et les objets consommés par le Store et les écrans React Native.
 import type {
   AppSettings,
   Budget,
@@ -35,8 +64,14 @@ import type {
   Role,
   User,
 } from './types';
+// Fonction de hachage cryptographique SHA-256 : chiffre les mots de passe des 3 comptes de démo
+// insérés dans la table `user` si absents au premier lancement.
 import { hashPassword } from '@/utils/security';
+// Utilitaires de calendrier et d'identifiants : `getExactMonthBounds` complète les dates de fin de
+// budgets mensuels anciens, `todayISO` sert de repli de date, et `uid` reste disponible pour l'allocation d'ID.
 import { getExactMonthBounds, todayISO, uid } from '@/utils/format';
+// Helpers d'harmonisation de catégorie : fusionnent les éventuels doublons de « Enfant » en base
+// afin que les dépenses parentales, les allocations enfants et les graphiques pointent vers une seule catégorie.
 import {
   isChildrenCategory,
   CANONICAL_ENFANT_ID,
@@ -46,7 +81,12 @@ import {
 /**
  * Charge l'intégralité des données persistées dans la base SQLite locale.
  * Initialise le schéma relationnel et retourne un instantané typé `DB`.
- * 
+ *
+ * IMPACT SUR L'INTERFACE :
+ * Fournit les données initiales affichées dès le premier rendu après le Splash/Chargement :
+ * comptes existants sur `/login`, catégories dans les sélecteurs, budgets et transactions sur
+ * l'accueil, notifications non lues sur la cloche et données familiales dans `(admin)`.
+ *
  * Processus étape par étape :
  * 1. Initialise la base via `initDatabase()` (tables, triggers, index).
  * 2. Charge et hydrate les catégories (ou amorce les catégories par défaut si vide).
@@ -56,6 +96,7 @@ import {
  * 6. Charge les achats (purchases) associés aux produits.
  * 7. Charge les dépenses courantes (expenses).
  * 8. Charge les règles de points et de gamification depuis la table settings.
+ * 9. Charge les notifications persistées et l'architecture familiale (fonds, allocations, budgets famille).
  */
 export async function loadDBFromSQLite(): Promise<DB> {
   // Initialise les tables et migrations SQLite locales
@@ -572,8 +613,11 @@ export async function loadDBFromSQLite(): Promise<DB> {
   } catch { }
 
   // ------------------------------------------------------------
-  // ÉTAPE 9 : Chargement du système familial (fonds, allocations, demandes, budgets)
+  // ÉTAPE 9 : Chargement du système familial (fonds, allocations, budgets familiaux)
+  // Alimente l'Espace Famille (`(admin)/dashboard`, `(admin)/enfants`, `(admin)/historique`,
+  // `(admin)/budget-analyses`) et le suivi des allocations reçues côté Enfant.
   // ------------------------------------------------------------
+  // Réserves financières familiales rattachées aux parents
   let familyFunds: FamilyFund[] = [];
   try {
     const fundRows = db.getAllSync<{
@@ -592,6 +636,7 @@ export async function loadDBFromSQLite(): Promise<DB> {
     }));
   } catch { }
 
+  // Historique des allocations / dons d'argent parent -> enfant trié du plus récent au plus ancien
   let allocations: MoneyAllocation[] = [];
   try {
     const allocRows = db.getAllSync<{
@@ -616,6 +661,7 @@ export async function loadDBFromSQLite(): Promise<DB> {
     }));
   } catch { }
 
+  // Périodes de budget familial gérées par le parent (avec enveloppes JSON désérialisées)
   let familyBudgets: FamilyBudget[] = [];
   try {
     const fbRows = db.getAllSync<{
@@ -638,6 +684,7 @@ export async function loadDBFromSQLite(): Promise<DB> {
     }));
   } catch { }
 
+  // Assemblage final de l'instantané DB remis au StoreProvider (`sessionUserId` sera restauré depuis AsyncStorage)
   return {
     users,
     categories,
@@ -663,6 +710,8 @@ export async function loadDBFromSQLite(): Promise<DB> {
 
 /**
  * Résout un identifiant utilisateur (numérique ou chaîne) vers son ID SQLite numérique correspondant.
+ * Permet d'assurer l'intégrité référentielle même lorsqu'un utilisateur vient d'être créé avec un UUID
+ * temporaire ou identifié par son adresse email.
  */
 export function resolveNumericUserId(userId: string | number | undefined): number {
   if (!userId) return 1;
@@ -680,7 +729,10 @@ export function resolveNumericUserId(userId: string | number | undefined): numbe
 
 /**
  * Insère un nouvel utilisateur dans la table SQLite `user`.
+ * Utilisée lors de l'inscription (`/inscription`), de la création d'un compte enfant depuis
+ * `(admin)/enfants` ou de la synchronisation d'un compte récupéré depuis AsyncStorage.
  * @param user Objet utilisateur complet contenant le hash de mot de passe.
+ * @returns L'identifiant SQLite généré (`lastInsertRowId`) pour aligner le Store et la base.
  */
 export function sqliteAddUser(user: User): string {
   try {
@@ -721,6 +773,8 @@ export function sqliteAddUser(user: User): string {
 
 /**
  * Met à jour les champs d'un utilisateur existant dans la table SQLite `user`.
+ * Assure la persistance immédiate du profil affiché dans Réglages, du changement de langue
+ * (FR/AR/EN), du statut d'onboarding et du solde/budget d'un enfant après allocation ou dépense.
  * @param id Identifiant numérique ou chaîne de l'utilisateur.
  * @param patch Modifications partielles (nom, mot de passe, statut actif, onboarding, langue, solde, etc.).
  */
@@ -798,6 +852,9 @@ export function sqliteUpdateUser(id: string, patch: Partial<User>): void {
 /**
  * Enregistre les catégories actives choisies par l'utilisateur dans `user_category`.
  * Réinitialise d'abord les anciennes liaisons puis réinsère les catégories sélectionnées.
+ * IMPACT SUR L'INTERFACE :
+ * Conserve la sélection de catégories affichée dans les écrans d'onboarding, d'allocation
+ * budgétaire et les filtres de transactions après fermeture de l'application.
  * @param userId Identifiant de l'utilisateur.
  * @param categoryIds Liste des identifiants de catégories sélectionnées.
  */
@@ -830,7 +887,11 @@ export function sqliteSetUserCategories(userId: string, categoryIds: string[]): 
 
 /**
  * Enregistre ou met à jour un budget de période et ses enveloppes dans SQLite.
- * Écrit à la fois dans `budget` (périodes personnalisées) et `month_budget` (mensuel).
+ * Écrit à la fois dans `budget` (périodes personnalisées), `envelope` (détail par période),
+ * `month_budget` (mensuel) et `category_budget` (enveloppes par mois).
+ * IMPACT SUR L'INTERFACE :
+ * Garantit que les montants et barres de progression vus sur l'accueil, le calendrier,
+ * `/budget-mois` et `/allocation-budget` survivent à tout redémarrage.
  * @param budget Objet budget avec dates, total et dictionnaire d'allocations par catégorie.
  * @returns Identifiant de la ligne budget créée ou mise à jour.
  */
@@ -930,6 +991,8 @@ export function sqliteSaveBudget(budget: Budget): string {
 
 /**
  * Insère un nouvel article dans le catalogue produit (`product`).
+ * Persiste les produits créés depuis `/nouveau-produit`, `/nouvel-achat` ou la commande vocale
+ * afin qu'ils réapparaissent dans l'onglet Produits et sur les courbes de suivi de prix.
  * @param product Objet produit avec nom, marque, catégorie, unité et photo optionnelle.
  * @returns Identifiant persistant du produit dans SQLite.
  */
@@ -959,6 +1022,8 @@ export function sqliteAddProduct(product: Product): string {
 
 /**
  * Modifie les caractéristiques d'un produit existant dans `product`.
+ * Sauvegarde les changements effectués depuis `/modifier-produit` ou l'enrichissement automatique
+ * lors d'un nouvel achat (photo, marque, unité, catégorie).
  * @param id Identifiant du produit.
  * @param patch Données partielles à mettre à jour.
  */
@@ -995,6 +1060,8 @@ export function sqliteUpdateProduct(id: string, patch: Partial<Product>): void {
 
 /**
  * Enregistre un achat d'article dans la table `purchase` pour le calcul des prix unitaires.
+ * Persiste chaque ticket saisi via `/nouvel-achat` ou l'assistant vocal afin qu'il alimente
+ * l'historique produit (`/produit/[id]`), le comparateur (`/comparer-prix`) et les jauges budgétaires.
  * @param purchase Objet achat contenant prix, quantité, magasin et date.
  * @returns Identifiant persistant de l'achat dans SQLite.
  */
@@ -1022,6 +1089,7 @@ export function sqliteAddPurchase(purchase: Purchase): string {
 
 /**
  * Met à jour un achat enregistré dans la table `purchase`.
+ * Répercute les corrections saisies sur `/modifier-achat` dans SQLite (prix, quantité, magasin, date).
  * @param id Identifiant de l'achat.
  * @param patch Champs modifiés (prix, quantité, magasin, date).
  */
@@ -1047,7 +1115,10 @@ export function sqliteUpdatePurchase(id: string, patch: Partial<Purchase>): void
 
 /**
  * Enregistre une dépense forfaitaire courante dans la table `expense`.
+ * Persiste les dépenses créées depuis `/nouvelle-depense`, l'assistant vocal ou l'allocation parentale
+ * (dépense catégorie Enfant) afin qu'elles figurent sur l'accueil et dans les graphiques d'analyses.
  * @param expense Objet dépense contenant montant, catégorie, note et date.
+ * @returns Identifiant persistant attribué par SQLite.
  */
 export function sqliteAddExpense(expense: Expense): string {
   try {
@@ -1081,6 +1152,8 @@ export function sqliteAddExpense(expense: Expense): string {
 
 /**
  * Met à jour une dépense existante dans la table `expense`.
+ * Persiste les modifications validées depuis l'écran `/modifier-depense` ou la mise à jour
+ * d'une allocation parentale associée.
  * @param id Identifiant de la dépense.
  * @param patch Données modifiées (montant, note, date, catégorie).
  */
@@ -1107,7 +1180,9 @@ export function sqliteUpdateExpense(id: string, patch: Partial<Expense>): void {
 
 /**
  * Supprime une dépense physique de la table `expense`.
+ * Exécutée lors d'une suppression depuis `/modifier-depense` ou lors de l'annulation d'une allocation parentale.
  * @param id Identifiant de la dépense à supprimer.
+ * @returns `true` si la suppression SQLite a réussi.
  */
 export function sqliteDeleteExpense(id: string): boolean {
   try {
@@ -1122,7 +1197,10 @@ export function sqliteDeleteExpense(id: string): boolean {
 
 /**
  * Supprime un achat de produit de la table `purchase`.
+ * Exécutée lors de la suppression d'un ticket depuis `/modifier-achat` ; retire l'entrée des
+ * listes récentes et recalcule l'évolution du prix unitaire du produit.
  * @param id Identifiant de l'achat à supprimer.
+ * @returns `true` si la suppression SQLite a réussi.
  */
 export function sqliteDeletePurchase(id: string): boolean {
   try {
@@ -1137,6 +1215,8 @@ export function sqliteDeletePurchase(id: string): boolean {
 
 /**
  * Insère une nouvelle catégorie créée par l'utilisateur ou le parent dans `category`.
+ * Permet de conserver les catégories personnalisées ajoutées via `CustomCategoryModal`,
+ * `/gerer-categories` ou l'assistant vocal (avec portée personnelle ou familiale).
  * @param cat Nouvelle catégorie avec nom, type ('product' ou 'expense'), statut actif, couleur, description, etc.
  * @returns Identifiant persistant de la catégorie dans SQLite.
  */
@@ -1173,6 +1253,7 @@ export function sqliteAddCategory(cat: Category): string {
 
 /**
  * Modifie le libellé ou l'état actif/inactif d'une catégorie dans `category`.
+ * Sauvegarde les changements effectués depuis `/gerer-categories` (renommage, couleur, description, activation).
  * @param id Identifiant de la catégorie.
  * @param patch Modifications partielles du libellé, description, couleur ou statut.
  */
@@ -1202,7 +1283,10 @@ export function sqliteUpdateCategory(id: string, patch: Partial<Category>): void
 
 /**
  * Supprime une catégorie personnalisée de la table SQLite si elle n'est pas utilisée.
+ * Protège les catégories système (`is_system = 1`) ainsi que toute catégorie déjà liée
+ * à au moins un achat ou une dépense afin d'éviter des transactions orphelines à l'écran.
  * @param id Identifiant de la catégorie.
+ * @returns `true` si la suppression a pu être effectuée, `false` sinon.
  */
 export function sqliteDeleteCategory(id: string): boolean {
   try {
@@ -1231,6 +1315,10 @@ export function sqliteDeleteCategory(id: string): boolean {
 
 /**
  * Sauvegarde la réserve de fonds familiaux dans `family_fund`.
+ * IMPACT SUR L'INTERFACE :
+ * Met à jour de manière persistante le solde et le cumul des versements familiaux affichés
+ * sur le tableau de bord parent (`(admin)/dashboard`) après chaque allocation ou ajustement.
+ * @param fund Objet réserve financière familiale rattaché au parent.
  */
 export function sqliteSaveFamilyFund(fund: FamilyFund): void {
   try {
@@ -1245,6 +1333,10 @@ export function sqliteSaveFamilyFund(fund: FamilyFund): void {
 
 /**
  * Enregistre une allocation / don d'argent dans `family_allocation`.
+ * IMPACT SUR L'INTERFACE :
+ * Persiste chaque transfert d'argent de poche parent -> enfant visible dans l'historique
+ * familial (`(admin)/historique`, `(admin)/enfants`) et dans le suivi de l'enfant.
+ * @param alloc Détail complet du transfert vers le compte enfant.
  */
 export function sqliteAddAllocation(alloc: MoneyAllocation): void {
   try {
@@ -1259,6 +1351,11 @@ export function sqliteAddAllocation(alloc: MoneyAllocation): void {
 
 /**
  * Met à jour une allocation d'argent parent -> enfant dans `family_allocation`.
+ * Persiste les rectifications (montant, motif, date ou enfant bénéficiaire) effectuées
+ * depuis l'historique familial.
+ * @param id Identifiant de l'allocation modifiée.
+ * @param patch Champs mis à jour sur l'allocation.
+ * @returns `true` si la requête SQLite s'est exécutée sans erreur.
  */
 export function sqliteUpdateAllocation(id: string, patch: Partial<MoneyAllocation>): boolean {
   try {
@@ -1283,6 +1380,9 @@ export function sqliteUpdateAllocation(id: string, patch: Partial<MoneyAllocatio
 
 /**
  * Supprime une allocation d'argent dans `family_allocation`.
+ * Retire définitivement la ligne d'historique familial lorsque le parent annule un don.
+ * @param id Identifiant de l'allocation à supprimer.
+ * @returns `true` si la suppression SQLite a réussi.
  */
 export function sqliteDeleteAllocation(id: string): boolean {
   try {
@@ -1296,6 +1396,10 @@ export function sqliteDeleteAllocation(id: string): boolean {
 
 /**
  * Sauvegarde un budget familial dans `family_budget`.
+ * IMPACT SUR L'INTERFACE :
+ * Conserve le plafond global du foyer et la répartition des enveloppes familiales affichées
+ * dans `(admin)/dashboard` et `(admin)/budget-analyses`.
+ * @param b Période de budget familial gérée par le parent.
  */
 export function sqliteSaveFamilyBudget(b: FamilyBudget): void {
   try {
@@ -1311,7 +1415,8 @@ export function sqliteSaveFamilyBudget(b: FamilyBudget): void {
 /**
  * MISSION : sqliteSaveNotification
  * RÔLE : Persiste une alerte ou notification dans la table SQLite locale `notification`.
- * CE QUI EST AFFICHÉ : Alimente le centre de notifications et la pastille de badge dans l'en-tête.
+ * CE QUI EST AFFICHÉ : Alimente le centre de notifications (`/notifications`) et la pastille de badge dans l'en-tête (`AppHeader`).
+ * @param n Objet notification in-app (alerte seuil 80%/100%, confirmation d'achat/dépense ou message système).
  */
 export function sqliteSaveNotification(n: InAppNotification): void {
   try {
@@ -1343,6 +1448,8 @@ export function sqliteSaveNotification(n: InAppNotification): void {
 /**
  * MISSION : sqliteMarkNotificationRead
  * RÔLE : Marque une notification spécifique comme lue (is_read = 1) dans la base SQLite.
+ * CE QUI EST AFFICHÉ : Fait passer la carte en état lu dans `/notifications` et décrémente le badge de l'en-tête.
+ * @param id Identifiant unique de la notification consultée.
  */
 export function sqliteMarkNotificationRead(id: string): void {
   try {
@@ -1355,6 +1462,8 @@ export function sqliteMarkNotificationRead(id: string): void {
 /**
  * MISSION : sqliteMarkAllNotificationsRead
  * RÔLE : Marque toutes les notifications de l'utilisateur connecté comme lues dans SQLite.
+ * CE QUI EST AFFICHÉ : Vide le compteur de notifications non lues sur l'icône cloche et la pastille de l'application.
+ * @param userId Identifiant de l'utilisateur connecté.
  */
 export function sqliteMarkAllNotificationsRead(userId: string): void {
   try {

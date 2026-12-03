@@ -1,5 +1,36 @@
 // ============================================================
 // FICHIER : src/state/store.tsx
+// MISSION DU FICHIER :
+//   Fournir le Store global React (`StoreProvider` et hook `useStore`) servant de source
+//   de vérité unique en mémoire pour toute l'application Masrouf, tout en orchestrant
+//   la persistance synchrone dans SQLite et la sauvegarde miroir dans AsyncStorage.
+//
+// DANS QUOI IL AIDE :
+//   - Hydrate l'application au lancement en fusionnant la base SQLite (`loadDBFromSQLite()`)
+//     et le miroir AsyncStorage (`masrouf.db.v1`) afin qu'aucune donnée ni session active
+//     (`sessionUserId`) ne soit perdue après fermeture ou redémarrage.
+//   - Centralise toutes les actions métier : authentification, onboarding, budgets de
+//     période, catalogue produits, achats/dépenses, catégories personnalisées, assistant
+//     vocal intelligent, notifications smartphone/in-app et gestion familiale parent/enfant.
+//   - Calcule de façon réactive la période budgétaire active (`selectedBudget`), les
+//     notifications de l'utilisateur connecté et le compteur de badge non lu.
+//
+// IMPACT SUR L'INTERFACE :
+//   - Diffuse l'état global (`db`, `me`, `actions`, `selectedBudget`, `notifications`,
+//     `unreadNotificationsCount`) aux 33 écrans et composants de l'application via `useStore()`.
+//   - Chaque mutation déclenche instantanément le rafraîchissement des jauges d'accueil,
+//     listes de transactions, graphiques d'analyses, pastilles de notifications et soldes
+//     de l'Espace Famille / Enfant, tout en respectant la langue active (FR / AR RTL / EN).
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `@react-native-async-storage/async-storage` : restaure `sessionUserId` et maintient le miroir `masrouf.db.v1`.
+//   - `react` (Context + hooks `useState`, `useRef`, `useEffect`, `useCallback`, `useMemo`) :
+//     crée le contexte global et diffuse l'état aux 33 écrans.
+//   - `./sqlite-bridge` : écriture/lecture relationnelle dans SQLite (`masrouf.db`).
+//   - `./seed` : jeu d'amorçage initial si SQLite et AsyncStorage sont vierges.
+//   - `@/utils/security`, `@/utils/format`, `@/utils/categoryMatching`,
+//     `@/utils/languageStorage`, `@/utils/notifications`, `@/constants/theme`, `./types`.
+//
 // RÔLE    : Contexte d'état global React (Store) pour toute l'application Masrouf.
 //           Coordonne l'état en mémoire, les opérations de dispatch et la
 //           synchronisation bidirectionnelle avec SQLite et AsyncStorage.
@@ -17,17 +48,24 @@
 //        écriture physique dans SQLite (`sqliteAdd*`, `sqliteUpdate*`, etc.),
 //        et miroir instantané dans AsyncStorage pour un affichage fluide hors ligne.
 //
-//   3. Actions d'authentification et gestion de rôles :
+//   3. Actions d'authentification et gestion de trois profils réels :
 //      - `login`, `register`, `logout`, `changePassword`
-//      - Prise en charge des deux rôles : 'admin' et 'user'.
+//      - Prise en charge des 3 profils : Utilisateur standard (`user`), Parent (`parent`, avec alias historique `'admin'`) et Enfant (`child`).
 //
-//   4. Actions métier et administration :
+//   4. Actions métier et gestion familiale :
 //      - Budgets, enveloppes de catégories, produits, achats avec calcul de prix unitaire,
-//        dépenses directes, gamification, et modifications d'administration.
+//        dépenses directes, gamification, comptes enfants et allocations parent -> enfant.
 // ============================================================
 
+// Stockage clé-valeur persistant AsyncStorage : restaure `sessionUserId` au redémarrage pour maintenir
+// l'utilisateur connecté et conserve en continu le miroir JSON complet `masrouf.db.v1`.
 import AsyncStorage from '@react-native-async-storage/async-storage';
+// React Context et hooks fondamentaux : diffuse l'état global `db`, le profil `me`, les `actions` et
+// les notifications aux 33 écrans via `StoreProvider` et `useStore()`, sans prop drilling.
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+// Utilitaires de sécurité et validation : valident les formats Gmail (`isValidGmail`, `isValidLoginEmail`),
+// vérifient la robustesse des mots de passe (`passwordChecks`, `isStrongPassword`), génèrent des codes
+// temporaires (`randomTemporaryPassword`) et hachent en SHA-256 (`hashPassword`) pour `/login`, `/inscription` et `(admin)/enfants`.
 import {
   hashPassword,
   isEmail,
@@ -37,9 +75,14 @@ import {
   passwordChecks,
   randomTemporaryPassword,
 } from '@/utils/security';
-// Importation de la fonction de récupération de langue pré-connexion depuis le module dédié languageStorage (évite le cycle de dépendances)
+// Stockage de langue pré-connexion : restaure la langue choisie sur `/welcome`, `/login` ou `/inscription`
+// avant l'authentification (évite les cycles d'imports) pour afficher immédiatement l'UI dans la bonne langue (FR/AR/EN).
 import { getLanguePreLogin } from '@/utils/languageStorage';
+// Utilitaires de dates et d'identifiants : `uid` génère des IDs uniques lors des créations d'entités,
+// `todayISO` fournit la date du jour par défaut, et `getExactMonthBounds` calcule les bornes exactes d'un mois.
 import { getExactMonthBounds, todayISO, uid } from '@/utils/format';
+// Helpers d'harmonisation de catégories : identifient la catégorie canonique « Enfant » (`CANONICAL_ENFANT_ID`,
+// `CANONICAL_ENFANT_NAME`) lors des allocations parentales et empêchent les doublons à la création de catégories.
 import {
   isChildrenCategory,
   findEnfantCategory,
@@ -47,8 +90,14 @@ import {
   CANONICAL_ENFANT_NAME,
   areCategoriesEqual,
 } from '@/utils/categoryMatching';
+// Palette graphique de Masrouf : fournit `colors.forest` pour colorer automatiquement la catégorie « Enfant »
+// ou les nouvelles catégories créées depuis l'assistant vocal.
 import { colors } from '@/constants/theme';
+// Amorçage initial de la base : génère les 16 catégories, règles de gamification et 3 comptes de démo
+// si SQLite et AsyncStorage sont entièrement vides au tout premier lancement.
 import { buildSeed } from './seed';
+// Moteur de notifications locales et alertes budgétaires : demande les permissions au démarrage, déclenche
+// les alertes de seuils (80 % / 100 % / catégories) et met à jour la pastille badge du téléphone (`syncPhoneBadgeCount`).
 import {
   evaluateBudgetAlerts,
   notifyBudgetChange,
@@ -58,6 +107,8 @@ import {
   sendPhoneNotification,
   syncPhoneBadgeCount,
 } from '@/utils/notifications';
+// Passerelle SQLite synchrone : charge la base locale au démarrage (`loadDBFromSQLite`) et persiste
+// immédiatement dans `masrouf.db` chaque création, modification ou suppression déclenchée par l'interface.
 import {
   loadDBFromSQLite,
   sqliteAddAllocation,
@@ -84,6 +135,8 @@ import {
   sqliteUpdatePurchase,
   sqliteUpdateUser,
 } from './sqlite-bridge';
+// Contrats TypeScript du domaine métier : assurent le typage strict du contexte, de l'instantané `DB`
+// et des signatures de toutes les actions exposées aux composants et écrans.
 import type {
   AccountType,
   AppSettings,
@@ -106,85 +159,133 @@ import type {
   User,
 } from './types';
 
-/** Clé de stockage AsyncStorage pour le miroir d'état */
+/** Clé de stockage AsyncStorage pour le miroir d'état complet (incluant `sessionUserId`) */
 const KEY = 'masrouf.db.v1';
 
 /**
- * Interface des actions de mutation exposées par le store à l'ensemble de l'application.
+ * Interface des actions de mutation exposées par le store à l'ensemble de l'application via `useStore().actions`.
  */
 export interface Actions {
   // --- Authentification & Profil ---
+  /** Authentifie un utilisateur sur `/login` et ouvre sa session */
   login(email: string, password: string): Promise<Result>;
+  /** Crée un compte personnel ou famille (parent) depuis `/inscription` */
   register(name: string, email: string, password: string, accountType?: AccountType, familyName?: string): Promise<Result>;
+  /** Ferme la session active (`sessionUserId = null`) et ramène à `/login` */
   logout(): void;
+  /** Met à jour le mot de passe sur `/changer-mot-de-passe` et lève `mustChangePassword` */
   changePassword(current: string, next: string): Promise<Result>;
+  /** Modifie le nom affiché du profil courant */
   updateProfile(name: string): void;
+  /** Clôture `/onboarding` en enregistrant les catégories sélectionnées */
   completeOnboarding(categoryIds: string[]): void;
+  /** Met à jour les catégories actives suivies depuis `/gerer-categories` */
   setUserCategories(categoryIds: string[]): void;
 
   // --- Système Familial & Comptes Enfants ---
+  /** Crée un compte enfant rattaché au parent depuis `(admin)/enfants` */
   createChild(name: string, email: string, password: string): Promise<Result & { initialPassword?: string }>;
+  /** Alloue de l'argent de poche d'un parent vers un enfant et met à jour réserve, budget enfant et dépense parent */
   allocateMoney(childId: string, amount: number, note?: string): Result;
+  /** Enregistre le budget mensuel global du foyer et synchronise parent et enfants */
   saveFamilyBudget(b: Omit<FamilyBudget, 'parentId' | 'id' | 'createdAt'> & { id?: string }): string;
 
   // --- Catégories Personnalisées ---
+  /** Ajoute une catégorie personnalisée (personnelle ou familiale) et l'active pour l'utilisateur */
   addCustomCategory(name: string, kind: CategoryKind, options?: { description?: string; color?: string; icon?: string; scope?: 'personal' | 'family' }): Result & { data?: Category };
+  /** Met à jour nom, description, couleur, icône ou visibilité d'une catégorie personnalisée */
   updateCustomCategory(id: string, patch: Partial<Pick<Category, 'name' | 'active' | 'description' | 'color' | 'icon'>>): Result;
+  /** Supprime une catégorie personnalisée non utilisée dans les transactions */
   deleteCustomCategory(id: string): Result;
 
   // --- Transactions Vocales Intelligentes ---
+  /** Exécute une transaction analysée par l'assistant vocal (`purchase`, `expense`, `allocation`, `donation`) */
   applyVoiceTransaction(t: ParsedVoiceTransaction): Promise<Result>;
 
   // --- Période Centrale de Budget ---
+  /** Change la période budgétaire sélectionnée dans toute l'interface */
   setSelectedBudgetId(id: string | null): void;
 
   // --- Budgets & Transactions ---
+  /** Crée ou modifie une période budgétaire avec ses enveloppes par catégorie */
   saveBudget(b: Omit<Budget, 'userId' | 'id'> & { id?: string }): string;
+  /** Ajoute ou réutilise un produit du catalogue sans créer de doublon */
   addProduct(p: Omit<Product, 'id' | 'userId'>): string;
+  /** Met à jour un produit existant (nom, marque, catégorie, unité, photo) */
   updateProduct(id: string, patch: Partial<Omit<Product, 'id' | 'userId'>>): void;
+  /** Enregistre un achat produit, ajuste le solde enfant et évalue les alertes budgétaires */
   addPurchase(p: Omit<Purchase, 'id' | 'userId'>): string;
+  /** Modifie un achat produit, réajuste le solde enfant et réévalue les alertes */
   updatePurchase(id: string, patch: Partial<Omit<Purchase, 'id' | 'userId'>>): void;
+  /** Supprime un achat produit et recrédite le solde si le compte est enfant */
   deletePurchase(id: string): Result;
+  /** Enregistre une dépense directe, ajuste le solde enfant et évalue les alertes budgétaires */
   addExpense(e: Omit<Expense, 'id' | 'userId'>): string;
+  /** Modifie une dépense directe, réajuste le solde enfant et réévalue les alertes */
   updateExpense(id: string, patch: Partial<Omit<Expense, 'id' | 'userId'>>): void;
+  /** Supprime une dépense directe et recrédite le solde si le compte est enfant */
   deleteExpense(id: string): Result;
+  /** Modifie atomiquement une allocation familiale (réserve, soldes, dépense parent) */
   updateAllocation(id: string, patch: { amount?: number; note?: string; date?: string; childId?: string }): Result;
+  /** Supprime une allocation familiale et rembourse la réserve et le solde enfant */
   deleteAllocation(id: string): Result;
+  /** Mémorise qu'un budget réussi a déjà affiché l'écran `/felicitations` */
   markCelebrated(budgetId: string): void;
 
   // --- Notifications Réelles & In-App ---
+  /** Marque une notification comme lue et décrémente la pastille badge */
   markNotificationRead(id: string): void;
+  /** Marque toutes les notifications de l'utilisateur courant comme lues */
   markAllNotificationsRead(): void;
+  /** Ajoute manuellement une notification in-app persistée dans SQLite */
   addNotification(n: Omit<InAppNotification, 'id' | 'createdAt'>): string;
 
   // --- Administration familiale & Réinitialisation enfant ---
+  /** Réinitialise le mot de passe d'un enfant avec code temporaire et obligation de changement */
   resetChildPassword(childId: string, newPassword?: string): Promise<Result<{ password: string }>>;
+  /** Génère un mot de passe temporaire et force `mustChangePassword` pour un compte donné */
   issueTemporaryPassword(id: string): Promise<string>;
+  /** Ajoute une catégorie globale au catalogue sans doublon */
   addCategory(name: string, kind: CategoryKind): Result;
+  /** Met à jour le libellé ou l'état actif d'une catégorie */
   updateCategory(id: string, patch: Partial<Pick<Category, 'name' | 'active'>>): void;
+  /** Met à jour les métadonnées des types de catégories */
   updateCategoryTypes(types: CategoryType[]): void;
+  /** Met à jour les pourcentages de répartition budgétaire par défaut */
   setDefaultPercentages(p: Record<string, number>): void;
+  /** Met à jour les barèmes du moteur de gamification */
   setPointsRules(r: PointsRules): void;
+  /** Met à jour les paramètres globaux (ouverture/fermeture des inscriptions) */
   setSettings(s: AppSettings): void;
+  /** Change la langue de l'utilisateur connecté ('fr' | 'ar' | 'en') avec persistance SQLite */
   setLanguage(langue: 'fr' | 'ar' | 'en'): void;
 }
 
-// Verrous anti-duplication pour les allocations
+// Verrous anti-duplication pour les allocations (empêche un double-clic rapide sur le bouton Envoyer de créditer 2 fois l'enfant)
 let lastAllocationTimestamp = 0;
 let lastAllocationSignature = '';
 
-/** Interface du contexte Store fourni aux composants */
+/** Interface du contexte Store fourni à tous les composants consommateurs de `useStore()` */
 interface Ctx {
+  /** Instantané complet des données persistées en mémoire */
   db: DB;
+  /** Devient `true` dès la fin de l'hydratation SQLite/AsyncStorage (avant : écran de chargement) */
   ready: boolean;
+  /** Profil de l'utilisateur connecté, ou `null` si aucun utilisateur n'est connecté */
   me: User | null;
+  /** Ensemble des actions métier disponibles pour modifier l'état et persister dans SQLite */
   actions: Actions;
+  /** Identifiant de la période budgétaire sélectionnée manuellement (ou `null` pour sélection auto) */
   selectedBudgetId: string | null;
+  /** Période budgétaire active affichée sur l'accueil, le calendrier et les analyses */
   selectedBudget: Budget | null;
+  /** Liste des notifications in-app appartenant uniquement à l'utilisateur connecté */
   notifications: InAppNotification[];
+  /** Nombre de notifications non lues affiché sur le badge de la cloche dans `AppHeader` */
   unreadNotificationsCount: number;
 }
 
+// Réutilisation du même objet Context en développement pour éviter qu'un Fast Refresh ne brise `useStore()`
 const StoreContext: React.Context<Ctx | null> =
   ((globalThis as any).__masrouf_store_context__ as React.Context<Ctx | null>) ||
   createContext<Ctx | null>(null);
@@ -195,16 +296,19 @@ if (process.env.NODE_ENV !== 'production') {
 /**
  * Fournisseur principal de l'état Masrouf (`StoreProvider`).
  * Encapsule la logique de chargement asynchrone, d'écoute et de persistance.
+ * Englober l'application entière dans `_layout.tsx` permet à chaque écran de lire `db`, `me` et `actions`.
  */
 export function StoreProvider({ children }: { children: React.ReactNode }) {
+  // État React principal contenant la base en mémoire (`null` tant que le chargement initial n'est pas terminé)
   const [db, setDb] = useState<DB | null>(null);
+  // Référence mutable pointant toujours sur le dernier `db` pour les actions asynchrones sans closure obsolète
   const dbRef = useRef<DB | null>(null);
   dbRef.current = db;
 
-  // Période de budget de référence centrale sélectionnée
+  // Période de budget de référence centrale sélectionnée (synchronisée entre Accueil, Calendrier et Analyses)
   const [selectedBudgetId, setSelectedBudgetIdState] = useState<string | null>(null);
 
-  // Demande d'autorisations pour les notifications réelles dès le chargement
+  // Demande d'autorisations pour les notifications réelles sur le téléphone dès le montage initial
   useEffect(() => {
     requestNotificationPermissions().catch(() => { });
   }, []);
@@ -414,30 +518,39 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // ------------------------------------------------------------
-  // EFFET 2 : Miroir instantané vers AsyncStorage pour la fluidité
+  // EFFET 2 : Miroir instantané vers AsyncStorage (`masrouf.db.v1`) pour la fluidité
+  // Sauvegarde l'état complet (incluant `sessionUserId`) à chaque mutation afin de restaurer
+  // instantanément la session et les données au prochain lancement.
   // ------------------------------------------------------------
   useEffect(() => {
     if (db) AsyncStorage.setItem(KEY, JSON.stringify(db)).catch(() => { });
   }, [db]);
 
-  // Fonction utilitaire de mise à jour fonctionnelle de l'état
+  // Fonction utilitaire de mise à jour fonctionnelle et immuable de l'état React du Store
   const update = useCallback((fn: (d: DB) => DB) => setDb((d) => (d ? fn(d) : d)), []);
 
-  // Identifiant de l'utilisateur actuellement connecté
+  // Identifiant de l'utilisateur actuellement connecté (lu depuis `dbRef` pour rester toujours frais)
   const meId = (): string => dbRef.current?.sessionUserId ?? '';
 
   // ------------------------------------------------------------
   // DÉFINITION DES ACTIONS DISPONIBLES DANS L'APPLICATION
+  // Mémoïsé sur `[update]` pour éviter de re-déclencher inutilement les écrans consommateurs.
   // ------------------------------------------------------------
   const actions = useMemo<Actions>(() => {
-    // Fonction interne pour modifier un utilisateur dans SQLite et en mémoire
+    // Fonction interne pour modifier un utilisateur simultanément dans SQLite et en mémoire React
     const patchUser = (id: string, patch: Partial<User>) => {
       sqliteUpdateUser(id, patch);
       update((d) => ({ ...d, users: d.users.map((u) => (u.id === id ? { ...u, ...patch } : u)) }));
     };
 
     const act: Actions = {
-      // 1. Connexion utilisateur
+      /**
+       * 1. Connexion utilisateur (utilisée sur `/login`).
+       * RÔLE MÉTIER : Vérifie le format d'email, compare le hash SHA-256 (et mots de passe de démo),
+       * applique la langue pré-connexion (FR/AR/EN) et ouvre la session active (`sessionUserId`).
+       * IMPACT ÉCRAN : Déclenche la redirection automatique vers l'Espace Parent (`(admin)/dashboard`),
+       * l'accueil standard/enfant (`(tabs)`), `/onboarding` ou `/changer-mot-de-passe`.
+       */
       async login(email, password) {
         // Accès à l'état physique de la base de données
         const d = dbRef.current!;
@@ -509,7 +622,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, user: activeUser };
       },
 
-      // 2. Inscription d'un nouvel utilisateur avec politique stricte Gmail et mot de passe fort
+      /**
+       * 2. Inscription d'un nouvel utilisateur (utilisée sur `/inscription`).
+       * RÔLE MÉTIER : Applique la politique Gmail stricte + mot de passe fort, vérifie l'unicité,
+       * crée le compte en SQLite (rôle `'user'` ou `'parent'` + `FamilyFund` si compte famille) et enregistre
+       * la notification de bienvenue. Laisse `sessionUserId: null` pour rediriger vers `/login`.
+       * IMPACT ÉCRAN : Affiche les erreurs de validation sous le formulaire ou redirige vers `/login`.
+       */
       async register(name, email, password, accountType = 'personal', familyName) {
         const d = dbRef.current!;
         if (!d.settings.allowRegistration) return { ok: false, error: 'Registration is currently closed.' };
@@ -620,12 +739,20 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, user: savedUser };
       },
 
-      // 3. Déconnexion
+      /**
+       * 3. Déconnexion explicite (utilisée depuis `(tabs)/reglages`, `AppDrawer` et `AdminDrawer`).
+       * IMPACT ÉCRAN : Remet `sessionUserId` à `null` et provoque la redirection immédiate vers `/login`.
+       */
       logout() {
         update((s) => ({ ...s, sessionUserId: null }));
       },
 
-      // 4. Changement obligatoire ou volontaire de mot de passe
+      /**
+       * 4. Changement obligatoire ou volontaire de mot de passe (utilisée sur `/changer-mot-de-passe`).
+       * RÔLE MÉTIER : Vérifie l'ancien mot de passe, contrôle les règles de robustesse du nouveau,
+       * enregistre le nouveau hash SHA-256 et lève le verrou `mustChangePassword: false`.
+       * IMPACT ÉCRAN : Débloque l'accès au tableau de bord lors de la première connexion d'un enfant réinitialisé.
+       */
       async changePassword(current, next) {
         const d = dbRef.current!;
         const u = d.users.find((x) => x.id === meId());
@@ -656,25 +783,41 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
-      // 5. Modification du nom de profil
+      /**
+       * 5. Modification du nom de profil (utilisée sur `(tabs)/reglages`).
+       * IMPACT ÉCRAN : Met à jour immédiatement le nom affiché dans l'en-tête d'accueil et le tiroir latéral.
+       */
       updateProfile(name) {
         if (name.trim()) patchUser(meId(), { name: name.trim() });
       },
 
-      // 6. Clôture de l'onboarding initial (catégories sélectionnées)
+      /**
+       * 6. Clôture de l'onboarding initial (utilisée sur `/onboarding`).
+       * RÔLE MÉTIER : Persiste la sélection initiale des catégories suivies et marque `onboarded: true`.
+       * IMPACT ÉCRAN : Redirige l'utilisateur nouvellement inscrit (ou l'enfant) vers son tableau de bord actif.
+       */
       completeOnboarding(categoryIds) {
         sqliteSetUserCategories(meId(), categoryIds);
         patchUser(meId(), { categoryIds, onboarded: true });
       },
 
-      // 7. Mise à jour des catégories suivies par l'utilisateur
+      /**
+       * 7. Mise à jour des catégories suivies par l'utilisateur (utilisée sur `/gerer-categories`).
+       * IMPACT ÉCRAN : Met à jour les catégories proposées dans les formulaires d'ajout et les enveloppes budgétaires.
+       */
       setUserCategories(categoryIds) {
         sqliteSetUserCategories(meId(), categoryIds);
         patchUser(meId(), { categoryIds });
       },
 
-      // 8. Enregistrement d'un budget avec répartition par catégorie
-      // Permet la composition libre de toute période personnalisée selon les besoins de l'utilisateur (ex: 2026-11-05 au 2026-12-30)
+      /**
+       * 8. Enregistrement d'un budget avec répartition par catégorie (utilisée sur `/budget-mois` et `/allocation-budget`).
+       * RÔLE MÉTIER : Permet la composition libre de toute période personnalisée (ex: 2026-11-05 au 2026-12-30),
+       * persiste le budget dans SQLite et, si l'utilisateur est parent, synchronise `familyBudgets` ainsi que les
+       * budgets mensuels des enfants via la part allouée à la catégorie « Enfant ».
+       * IMPACT ÉCRAN : Sélectionne aussitôt cette période (`selectedBudgetId`), rafraîchit les jauges d'accueil,
+       * le calendrier et les analyses, et déclenche une notification mobile de confirmation.
+       */
       saveBudget(b) {
         const d = dbRef.current!;
         const currentUserId = meId();
@@ -823,8 +966,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return finalId;
       },
 
-      // 9. Création ou déduplication d'un article dans le catalogue produit
-      // Reconnait automatiquement les produits ayant le même nom (insensible à la casse et aux espaces)
+      /**
+       * 9. Création ou déduplication d'un article dans le catalogue produit (utilisée sur `/nouveau-produit`, `/nouvel-achat` et vocal).
+       * RÔLE MÉTIER : Reconnaît automatiquement les produits ayant le même nom (insensible à la casse et aux espaces)
+       * afin de rattacher plusieurs tickets de caisse au même historique de prix unitaire.
+       * IMPACT ÉCRAN : Ajoute ou met à jour la fiche produit affichée dans `(tabs)/produits` et `/produit/[id]`.
+       */
       addProduct(p) {
         // Accès à l'état physique de la base de données
         const d = dbRef.current!;
@@ -880,13 +1027,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return finalId;
       },
 
-      // 10. Modification d'un produit existant
+      /**
+       * 10. Modification d'un produit existant (utilisée sur `/modifier-produit`).
+       * IMPACT ÉCRAN : Met à jour instantanément le nom, la marque, la catégorie, l'unité et la photo dans le catalogue.
+       */
       updateProduct(id, patch) {
         sqliteUpdateProduct(id, patch);
         update((d) => ({ ...d, products: d.products.map((p) => (p.id === id ? { ...p, ...patch } : p)) }));
       },
 
-      // 11. Enregistrement d'un achat au détail avec magasin et prix unitaire
+      /**
+       * 11. Enregistrement d'un achat au détail avec magasin et prix unitaire (utilisée sur `/nouvel-achat` et vocal).
+       * RÔLE MÉTIER : Insère l'achat dans SQLite, débite le solde personnel si le compte est enfant, envoie une
+       * notification d'achat et évalue après 50 ms les seuils d'alerte budgétaire (pour l'utilisateur et son parent).
+       * IMPACT ÉCRAN : Met à jour les transactions récentes, les jauges budgétaires, les courbes de prix et le solde enfant.
+       */
       addPurchase(p) {
         const currentUserId = meId();
         const candidateId = uid();
@@ -1008,8 +1163,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return finalId;
       },
 
-      // 12. Modification d'un achat existant
-      // Fonction de modification d'un achat de produit : met à jour le ticket dans SQLite et dans le store
+      /**
+       * 12. Modification d'un achat existant (utilisée sur `/modifier-achat`).
+       * RÔLE MÉTIER : Met à jour le ticket dans SQLite/store, réajuste le solde enfant selon l'écart de prix
+       * et réévalue les alertes budgétaires.
+       * IMPACT ÉCRAN : Actualise la ligne dans l'historique, l'évolution du prix unitaire et les totaux consommés.
+       */
       updatePurchase(id, patch) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current;
@@ -1078,8 +1237,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }, 50);
       },
 
-      // 12b. Suppression d'un achat
-      // Fonction de suppression définitive d'un achat : retire la ligne de SQLite et du store
+      /**
+       * 12b. Suppression d'un achat (utilisée sur `/modifier-achat`).
+       * RÔLE MÉTIER : Retire la ligne de SQLite/store et recrédite le solde personnel si l'achat appartenait à un enfant.
+       * IMPACT ÉCRAN : Fait disparaître la transaction des listes et restitue le montant sur les jauges et le solde enfant.
+       */
       deletePurchase(id) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current;
@@ -1101,13 +1263,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Suppression de la ligne d'achat dans la table purchases de SQLite
         sqliteDeletePurchase(id);
-        // Retrait de l'achat dans la liste mémoire du store Zustand
+        // Retrait de l'achat dans la liste mémoire du Store (React Context)
         update((st) => ({ ...st, purchases: st.purchases.filter((p) => p.id !== id) }));
         // Retour d'un résultat positif
         return { ok: true };
       },
 
-      // 13. Enregistrement d'une dépense forfaitaire directe
+      /**
+       * 13. Enregistrement d'une dépense forfaitaire directe (utilisée sur `/nouvelle-depense` et vocal).
+       * RÔLE MÉTIER : Persiste la dépense dans SQLite, débite le solde d'un compte enfant, déclenche une notification
+       * et évalue les alertes de seuils budgétaires (y compris vers le parent si la dépense vient d'un enfant).
+       * IMPACT ÉCRAN : Met à jour les transactions récentes, les graphiques d'analyses et le reste à dépenser.
+       */
       addExpense(e) {
         const currentUserId = meId();
         const candidateId = uid();
@@ -1227,8 +1394,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return finalId;
       },
 
-      // 14. Modification d'une dépense directe
-      // Fonction de modification d'une dépense : met à jour la dépense dans SQLite et dans le store
+      /**
+       * 14. Modification d'une dépense directe (utilisée sur `/modifier-depense`).
+       * RÔLE MÉTIER : Met à jour la dépense dans SQLite/store, réajuste le solde enfant selon l'écart de montant
+       * et réévalue les alertes budgétaires.
+       * IMPACT ÉCRAN : Actualise le montant et la note dans l'historique et recalcule l'enveloppe concernée.
+       */
       updateExpense(id, patch) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current;
@@ -1252,7 +1423,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Enregistrement des modifications dans SQLite
         sqliteUpdateExpense(id, patch);
-        // Mise à jour de la dépense dans la liste mémoire du store Zustand
+        // Mise à jour de la dépense dans la liste mémoire du Store (React Context)
         update((st) => ({ ...st, expenses: st.expenses.map((e) => (e.id === id ? { ...e, ...patch } : e)) }));
 
         // Réévaluation automatique des alertes après modification de dépense
@@ -1297,8 +1468,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }, 50);
       },
 
-      // 14b. Suppression d'une dépense directe
-      // Fonction de suppression d'une dépense : supprime la ligne de SQLite et du store
+      /**
+       * 14b. Suppression d'une dépense directe (utilisée sur `/modifier-depense`).
+       * RÔLE MÉTIER : Supprime la dépense de SQLite/store et recrédite le solde personnel si elle appartenait à un enfant.
+       * IMPACT ÉCRAN : Retire la dépense des listes et restaure le budget disponible sur le tableau de bord.
+       */
       deleteExpense(id) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current;
@@ -1320,13 +1494,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
         // Suppression de la dépense dans la table expenses de SQLite
         sqliteDeleteExpense(id);
-        // Retrait de la dépense de la liste mémoire du store Zustand
+        // Retrait de la dépense de la liste mémoire du Store (React Context)
         update((st) => ({ ...st, expenses: st.expenses.filter((e) => e.id !== id) }));
         // Retour d'un résultat positif
         return { ok: true };
       },
 
-      // 15. Marquage d'un budget célébré (animation de félicitations unique)
+      /**
+       * 15. Marquage d'un budget célébré (utilisée sur `/felicitations`).
+       * IMPACT ÉCRAN : Empêche l'écran de félicitations de réapparaître plusieurs fois pour une même période réussie.
+       */
       markCelebrated(budgetId) {
         const u = dbRef.current?.users.find((x) => x.id === meId());
         if (u && !u.celebratedBudgetIds.includes(budgetId)) {
@@ -1334,12 +1511,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }
       },
 
-      // 16. Définir manuellement la période de référence centrale
+      /**
+       * 16. Définir manuellement la période de référence centrale (utilisée depuis `(tabs)/calendrier`).
+       * IMPACT ÉCRAN : Bascule la période active affichée sur l'accueil, le calendrier et les analyses.
+       */
       setSelectedBudgetId(id) {
         setSelectedBudgetIdState(id);
       },
 
-      // 17. Marquer une notification comme lue
+      /**
+       * 17. Marquer une notification comme lue (utilisée sur `/notifications`).
+       * IMPACT ÉCRAN : Passe l'élément à l'état lu et décrémente la pastille rouge sur l'icône cloche.
+       */
       markNotificationRead(id) {
         sqliteMarkNotificationRead(id);
         update((st) => ({
@@ -1350,7 +1533,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }));
       },
 
-      // 18. Marquer toutes les notifications de l'utilisateur comme lues
+      /**
+       * 18. Marquer toutes les notifications de l'utilisateur comme lues (utilisée sur `/notifications`).
+       * IMPACT ÉCRAN : Réinitialise immédiatement à 0 le badge non lu dans l'en-tête et sur l'icône de l'app.
+       */
       markAllNotificationsRead() {
         const currentUserId = meId();
         sqliteMarkAllNotificationsRead(currentUserId);
@@ -1362,7 +1548,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         }));
       },
 
-      // 19. Ajouter une notification
+      /**
+       * 19. Ajouter une notification in-app persistée dans SQLite.
+       * IMPACT ÉCRAN : Ajoute immédiatement l'alerte en haut de `/notifications` et incrémente le badge non lu.
+       */
       addNotification(n) {
         const id = uid();
         const notif: InAppNotification = {
@@ -1378,7 +1567,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return id;
       },
 
-      // 20. Administration familiale : Réinitialiser le mot de passe d'un enfant
+      /**
+       * 20. Administration familiale : Réinitialiser le mot de passe d'un enfant (utilisée dans `(admin)/enfants`).
+       * RÔLE MÉTIER : Accepte un mot de passe saisi (>= 6 caractères) ou en génère un aléatoirement,
+       * le hache en SHA-256 et active `mustChangePassword: true` pour obliger l'enfant à le personnaliser
+       * lors de sa prochaine connexion sur `/changer-mot-de-passe`.
+       * IMPACT ÉCRAN : Retourne le mot de passe en clair dans `data.password` afin de l'afficher au parent.
+       */
       async resetChildPassword(childId, newPassword) {
         const pw = newPassword && newPassword.trim().length >= 6 ? newPassword.trim() : randomTemporaryPassword();
         const nextHash = await hashPassword(pw);
@@ -1387,7 +1582,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, data: { password: pw } };
       },
 
-      // 21. Administration : Émission d'un mot de passe temporaire
+      /**
+       * 21. Administration : Émission d'un mot de passe temporaire aléatoire pour un compte donné.
+       * IMPACT ÉCRAN : Force la redirection vers `/changer-mot-de-passe` à la prochaine ouverture de session.
+       */
       async issueTemporaryPassword(id) {
         const pw = randomTemporaryPassword();
         const nextHash = await hashPassword(pw);
@@ -1395,7 +1593,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return pw;
       },
 
-      // 22. Administration : Création d'une nouvelle catégorie globale
+      /**
+       * 22. Administration : Création d'une nouvelle catégorie globale dans le catalogue.
+       * RÔLE MÉTIER : Empêche les doublons (y compris les variantes de la catégorie canonique « Enfant »)
+       * et persiste la catégorie dans SQLite et en mémoire.
+       * IMPACT ÉCRAN : Rend la catégorie disponible dans `/gerer-categories` et les formulaires.
+       */
       addCategory(name, kind) {
         const d = dbRef.current!;
         const n = name.trim();
@@ -1421,7 +1624,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
-      // 22b. Catégories personnalisées (pour utilisateur normal ET parent)
+      /**
+       * 22b. Création d'une catégorie personnalisée (utilisée par `CustomCategoryModal` et `/gerer-categories`,
+       * pour un utilisateur standard comme pour un parent en portée `'personal'` ou `'family'`).
+       * RÔLE MÉTIER : Détecte la catégorie canonique « Enfant » ou tout doublon normalisé, crée l'entité
+       * personnalisée (`isCustom: true`, couleur, icône, description) dans SQLite et l'ajoute aussitôt aux
+       * `categoryIds` suivis par l'utilisateur courant.
+       * IMPACT ÉCRAN : Affiche immédiatement la nouvelle pastille de catégorie dans la liste, les sélecteurs
+       * d'ajout de transaction et les écrans d'allocation budgétaire.
+       */
       addCustomCategory(name, kind, options) {
         const d = dbRef.current!;
         const currentUserId = meId();
@@ -1483,6 +1694,11 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, data: newCat };
       },
 
+      /**
+       * 22c. Mise à jour d'une catégorie personnalisée (nom, statut actif, description, couleur, icône).
+       * IMPACT ÉCRAN : Actualise instantanément l'apparence et la visibilité de la catégorie dans `/gerer-categories`
+       * et sur toutes les cartes/graphiques associés.
+       */
       updateCustomCategory(id, patch) {
         const d = dbRef.current!;
         const target = d.categories.find((c) => c.id === id);
@@ -1495,6 +1711,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
+      /**
+       * 22d. Suppression d'une catégorie personnalisée (utilisée sur `/gerer-categories`).
+       * RÔLE MÉTIER : Refuse de supprimer les catégories système (`!target.isCustom`) ainsi que toute catégorie
+       * déjà référencée par un achat ou une dépense, puis nettoie SQLite et `categoryIds` des utilisateurs.
+       * IMPACT ÉCRAN : Retire la carte de la liste ou affiche le message d'erreur explicatif.
+       */
       deleteCustomCategory(id) {
         const d = dbRef.current!;
         const target = d.categories.find((c) => c.id === id);
@@ -1530,6 +1752,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       // --- Système Familial : Gestion des Enfants ---
+      /**
+       * 20b. Création d'un compte enfant rattaché au parent (utilisée dans `(admin)/enfants`).
+       * RÔLE MÉTIER : Vérifie que le créateur a le rôle parent/admin et que l'email est unique, hache le mot
+       * de passe, lie le profil enfant au parent (`parentId`, `familyId`, `familyName`, `onboarded: false`),
+       * sauvegarde dans SQLite et envoie une notification de bienvenue au compte enfant.
+       * IMPACT ÉCRAN : Ajoute la carte du nouvel enfant dans `(admin)/enfants` et affiche ses identifiants
+       * initiaux au parent ; l'enfant passera par `/onboarding` lors de sa première connexion.
+       */
       async createChild(name, email, password) {
         const d = dbRef.current!;
         const currentUserId = meId();
@@ -1602,7 +1832,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true, user: savedChild, initialPassword: password };
       },
 
-      // 21. Allocation d'argent d'un parent vers un compte enfant
+      /**
+       * 21. Allocation d'argent d'un parent vers un compte enfant (utilisée dans `(admin)/enfants`,
+       * `(admin)/dashboard` et via commande vocale parentale).
+       * RÔLE MÉTIER :
+       * - Verrou anti-double-clic (2,5 s) pour éviter deux envois accidentels.
+       * - Résout ou crée la catégorie canonique « Enfant ».
+       * - Déduit le montant de la réserve `FamilyFund`, crédite `balance` / `allocatedTotal` / `budgetMensuel`
+       *   et crée ou met à jour le `Budget` mensuel du compte enfant.
+       * - Enregistre l'allocation (`MoneyAllocation`), impute automatiquement une dépense parentale sous la
+       *   catégorie « Enfant » et envoie une notification in-app + téléphone à l'enfant.
+       * IMPACT ÉCRAN : Met à jour d'un coup la carte de réserve familiale, le solde de l'enfant dans
+       * `(admin)/enfants` et côté Enfant, l'historique `(admin)/historique` et l'enveloppe Enfant du parent.
+       */
       allocateMoney(childId, amount, note) {
         // Protection stricte contre la duplication rapide (double-clic)
         const nowMs = Date.now();
@@ -1781,7 +2023,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           body: childNotif.body,
         }).catch(() => {});
 
-        // Mise à jour atomique de l'état global Zustand
+        // Mise à jour atomique de l'état global React Context (Store)
         update((s) => ({
           ...s,
           categories: s.categories.some((c) => c.id === catEnfant.id)
@@ -1808,9 +2050,13 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
-      // 21b. Modification atomique d'une allocation / don d'argent vers un enfant
-      // Fonction de modification d'une allocation : met à jour le montant, le motif, la date, l'enfant destinataire,
-      // la réserve, le solde de l'enfant et la dépense parent liée en une seule transaction cohérente
+      /**
+       * 21b. Modification atomique d'une allocation / don d'argent vers un enfant (utilisée dans `(admin)/historique`).
+       * RÔLE MÉTIER : Met à jour en une opération cohérente la réserve familiale (`FamilyFund`), le solde et le
+       * budget de l'ancien et/ou du nouvel enfant bénéficiaire, la dépense parent associée et la ligne
+       * `MoneyAllocation` dans SQLite et le Store.
+       * IMPACT ÉCRAN : Actualise instantanément l'historique familial, les soldes enfants et l'enveloppe Enfant.
+       */
       updateAllocation(id, patch) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current!;
@@ -1957,7 +2203,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           date: newDate,
         });
 
-        // Mise à jour globale de l'état Zustand
+        // Mise à jour globale de l'état React Context (Store)
         update((s) => ({
           ...s,
           // Réserve mise à jour
@@ -1972,9 +2218,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
-      // 21c. Suppression d'une allocation d'argent vers un enfant
-      // Fonction de suppression d'une allocation : rembourse la réserve, déduit le solde de l'enfant
-      // et supprime la dépense parent correspondante dans SQLite sans laisser de trace
+      /**
+       * 21c. Suppression d'une allocation d'argent vers un enfant (utilisée dans `(admin)/historique`).
+       * RÔLE MÉTIER : Rembourse la réserve familiale, déduit le montant du solde et du budget mensuel de
+       * l'enfant bénéficiaire, supprime la dépense parent correspondante et retire l'allocation de SQLite.
+       * IMPACT ÉCRAN : Fait disparaître la ligne de l'historique et rétablit les soldes affichés.
+       */
       deleteAllocation(id) {
         // Récupération de l'état actuel de la base
         const d = dbRef.current!;
@@ -2031,7 +2280,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         // 4. Suppression de la ligne d'allocation dans SQLite
         sqliteDeleteAllocation(id);
 
-        // Mise à jour globale de l'état Zustand
+        // Mise à jour globale de l'état React Context (Store)
         update((s) => ({
           ...s,
           // Réserve mise à jour
@@ -2048,8 +2297,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: true };
       },
 
-      // 22. Enregistrement ou mise à jour du Budget du mois pour le foyer
-      // Fonction de sauvegarde du Budget du mois : enregistre le budget global unique du foyer et met à jour le parent et les enfants
+      /**
+       * 22. Enregistrement ou mise à jour du Budget du mois pour le foyer (utilisée dans `(admin)/dashboard` et `(admin)/budget-analyses`).
+       * RÔLE MÉTIER : Enregistre le `FamilyBudget`, sépare les allocations directes par enfant et les enveloppes par
+       * catégorie (en répartissant l'enveloppe « Enfant » entre les enfants si besoin), synchronise le `Budget`
+       * principal du parent ainsi que le budget mensuel de chaque enfant rattaché, puis active `selectedBudgetId`.
+       * IMPACT ÉCRAN : Met à jour instantanément le plafond global du foyer, les jauges du tableau de bord parent,
+       * les analyses familiales et le budget mensuel visible par chaque enfant.
+       */
       saveFamilyBudget(b) {
         // Récupération de l'état mémoire actuel de la base
         const d = dbRef.current!;
@@ -2177,7 +2432,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       },
 
       // --- Traitement des Transactions Vocales Intelligentes ---
-      // Fonction de traitement d'une transaction vocale analysée et validée
+      /**
+       * 22e. Exécution d'une transaction issue de l'assistant vocal (`VoiceTransactionModal`).
+       * RÔLE MÉTIER :
+       * - Résout la catégorie détectée (ou la crée automatiquement si elle est nouvelle, en l'activant pour
+       *   l'utilisateur et en lui attribuant un pourcentage initial dans le budget actif).
+       * - Route ensuite selon `v.type` :
+       *   - `'allocation'` : exécute `allocateMoney` si parent, sinon enregistre une dépense catégorie Enfant ;
+       *   - `'purchase'` : crée/réutilise le produit via `addProduct` et enregistre le ticket via `addPurchase` ;
+       *   - `'expense'` : enregistre une dépense directe via `addExpense` ;
+       *   - `'donation'` : résout/crée la catégorie Dons & Charité et enregistre la dépense.
+       * IMPACT ÉCRAN : Après confirmation vocale, met immédiatement à jour l'accueil, les enveloppes budgétaires,
+       * le catalogue produits, les allocations familiales et déclenche les notifications associées.
+       */
       async applyVoiceTransaction(v: ParsedVoiceTransaction): Promise<Result> {
         // Identifiant de l'utilisateur connecté
         const currentUserId = meId();
@@ -2363,33 +2630,50 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         return { ok: false, error: 'Type de transaction vocale non reconnu.' };
       },
 
-      // 23. Administration : Modification d'une catégorie
+      /**
+       * 23. Administration : Modification du libellé ou de l'état actif d'une catégorie globale.
+       * IMPACT ÉCRAN : Actualise l'affichage de la catégorie dans `/gerer-categories` et les listes de sélection.
+       */
       updateCategory(id, patch) {
         sqliteUpdateCategory(id, patch);
         update((d) => ({ ...d, categories: d.categories.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
       },
 
-      // 24. Administration : Mise à jour des types de catégories
+      /**
+       * 24. Administration : Mise à jour des métadonnées de types de catégories ('product' / 'expense').
+       */
       updateCategoryTypes(types) {
         update((d) => ({ ...d, categoryTypes: types }));
       },
 
-      // 25. Administration : Pourcentages par défaut du budget
+      /**
+       * 25. Administration : Mise à jour des pourcentages par défaut utilisés lors de la création d'un budget.
+       * IMPACT ÉCRAN : Pré-remplit les répartitions suggérées sur `/allocation-budget`.
+       */
       setDefaultPercentages(p) {
         update((d) => ({ ...d, defaultPercentages: p }));
       },
 
-      // 26. Administration : Règles de gamification et de points
+      /**
+       * 26. Administration : Mise à jour des règles de gamification (points par période, séries, paliers Saver/Expert).
+       * IMPACT ÉCRAN : Recalcule immédiatement les scores et badges affichés sur `/points`.
+       */
       setPointsRules(r) {
         update((d) => ({ ...d, pointsRules: r }));
       },
 
-      // 27. Administration : Paramètres généraux (inscriptions autorisées)
+      /**
+       * 27. Administration : Mise à jour des paramètres globaux (autorisation ou fermeture des inscriptions).
+       */
       setSettings(s) {
         update((d) => ({ ...d, settings: s }));
       },
 
-      // 28. Préférence linguistique de l'utilisateur connecté
+      /**
+       * 28. Changement de la préférence linguistique de l'utilisateur connecté ('fr' | 'ar' | 'en').
+       * IMPACT ÉCRAN : Enregistre la langue en SQLite et provoque la retraduction immédiate de toute l'interface
+       * (incluant le passage automatique en mise en page RTL si `'ar'` est sélectionné).
+       */
       setLanguage(langue) {
         if (meId()) {
           patchUser(meId(), { langue });
@@ -2400,23 +2684,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return act;
   }, [update]);
 
-  // Notifications de l'utilisateur connecté
+  // Liste filtrée des notifications appartenant exclusivement à l'utilisateur connecté (alimente `/notifications`)
   const userNotifications = useMemo<InAppNotification[]>(() => {
     if (!db || !db.sessionUserId) return [];
     return (db.notifications || []).filter((n) => n.userId === db.sessionUserId);
   }, [db]);
 
-  // Nombre de notifications non lues
+  // Compteur réactif des notifications non lues (affiché sur la pastille rouge de l'en-tête `AppHeader`)
   const unreadNotificationsCount = useMemo<number>(() => {
     return userNotifications.filter((n) => !n.isRead).length;
   }, [userNotifications]);
 
-  // Synchronisation dynamique de la pastille badge (+1 / nombre non lu) sur l'icône de l'appareil
+  // Synchronisation dynamique de la pastille badge (+1 / nombre non lu) sur l'icône de l'application mobile
   useEffect(() => {
     syncPhoneBadgeCount(unreadNotificationsCount);
   }, [unreadNotificationsCount]);
 
   // Période centrale de référence calculée dynamiquement pour toute l'application
+  // (priorité : sélection manuelle > période couvrant la date du jour > période la plus récente)
   const selectedBudget = useMemo<Budget | null>(() => {
     if (!db || !db.sessionUserId) return null;
     const userBudgets = db.budgets.filter((b) => b.userId === db.sessionUserId);
@@ -2437,7 +2722,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     return [...userBudgets].sort((a, b) => b.start.localeCompare(a.start))[0] ?? null;
   }, [db, selectedBudgetId]);
 
-  // Valeur mémoïsée exposée via le contexte
+  // Valeur mémoïsée exposée via le contexte : évite les re-rendus inutiles tout en reflétant chaque changement de `db`, `selectedBudget` ou notifications
   const value = useMemo<Ctx>(() => {
     const safe = db ?? ({
       users: [],
@@ -2469,13 +2754,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [db, actions, selectedBudgetId, selectedBudget, userNotifications, unreadNotificationsCount]);
 
+  // Diffusion de l'état global `value` à toute l'arborescence d'écrans et composants enfants
   return <StoreContext.Provider value={value}>{children}</StoreContext.Provider>;
 }
 
 /**
  * Hook de consommation du store Masrouf.
  * Protégé contre les désynchronisations lors du Fast Refresh et des transitions de route :
- * si le contexte n'est pas encore disponible, renvoie un état d'attente (ready: false)
+ * si le contexte n'est pas encore disponible, renvoie un état d'attente (`ready: false`)
  * permettant aux composants gardiens (Gate) d'afficher l'écran de chargement sans lever d'exception fatale.
  */
 export function useStore(): Ctx {

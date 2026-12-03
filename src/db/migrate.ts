@@ -1,5 +1,10 @@
 // ============================================================
 // FICHIER : src/db/migrate.ts
+// MISSION DU FICHIER :
+//   Orchestrer les migrations incrémentales, idempotentes et sans perte de données
+//   du schéma SQLite `masrouf.db` sur Android et iOS (création des budgets à dates libres,
+//   des tables familiales Masrouf Famille, des vues de compatibilité et des colonnes sur mesure).
+//
 // RÔLE DANS L'APPLICATION :
 //   Gestionnaire de migrations versionnées et sécurisées pour la base SQLite locale.
 //   Ce script assure l'évolution incrémentale de la structure de données sans perte :
@@ -7,7 +12,14 @@
 //     (date de début et date de fin personnalisées).
 //   - Migration du calcul des prix (passage du prix unitaire au prix total multiplié par la quantité).
 //   - Normalisation des chemins de photos d'articles vers des noms de fichiers relatifs.
+//   - Installation des tables familiales (`family_fund`, `family_allocation`, `money_request`,
+//     `family_budget`) et des colonnes personnalisées sur `user` et `category`.
 //   - Enregistrement des étapes appliquées dans la table d'audit `schema_migrations`.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Appelé automatiquement par `initDatabase()` dans `src/db/database.ts` à chaque démarrage
+//   de l'application. Il garantit que même une ancienne installation mise à jour dispose de
+//   toutes les tables, vues, déclencheurs et colonnes attendus par `sqlite-bridge.ts` et `queries.ts`.
 //
 // ANALOGIE DE LA VIE RÉELLE :
 //   C'est comme une équipe d'architectes et d'électriciens qui rénove une maison
@@ -15,12 +27,22 @@
 //   déplacement d'un mur) est testée, tamponnée dans un carnet de chantier (`schema_migrations`),
 //   sans jamais couper le courant ni casser les meubles existants.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT DANS L'INTERFACE UTILISATEUR :
 //   Permet à l'utilisateur de conserver tous ses anciens reçus, catégories et photos
 //   lorsqu'il met à jour l'application, tout en profitant immédiatement des nouvelles fonctionnalités
-//   (sélecteur de dates personnalisées sur le calendrier, camembert d'analyses, etc.).
+//   (sélecteur de dates personnalisées sur le calendrier, camembert d'analyses,
+//   caisse familiale et enveloppes enfants sur l'espace Parent).
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `expo-sqlite` (`import type { SQLiteDatabase }`) : fournit uniquement le typage TypeScript
+//     strict de l'instance SQLite synchrone ouverte par `database.ts` (`masrouf.db` sur Android/iOS),
+//     permettant à toutes les fonctions de migration d'appeler `execSync`, `runSync`, `getFirstSync`
+//     et `getAllSync` en toute sécurité sans alourdir le bundle JavaScript.
 // ============================================================
 
+// Import de type uniquement depuis `expo-sqlite` : fournit la signature `SQLiteDatabase`
+// (méthodes synchrones `execSync`, `runSync`, `getFirstSync`, `getAllSync` sur `masrouf.db`)
+// pour typer la base passée par `database.ts`, sans aucune dépendance exécutable supplémentaire.
 import type { SQLiteDatabase } from 'expo-sqlite';
 
 /**
@@ -209,6 +231,10 @@ function creerVuesPrixTotal(db: SQLiteDatabase): void {
     try { db.execSync(`DROP VIEW IF EXISTS produits;`); } catch { }
   }
 
+  // Création de la vue unifiée `achats` (fusion `purchase` + `expense` avec décalage d'ID +1 000 000
+  // sur les dépenses directes et calcul dynamique `prix_unitaire = price / quantity`) et du
+  // déclencheur `trg_achats_insert` qui dispatche toute insertion vers la bonne table physique.
+  // Alimente `(tabs)/index.tsx`, `(tabs)/calendrier.tsx`, `(tabs)/analyses.tsx` et `comparer-prix.tsx`.
   db.execSync(`
     CREATE VIEW achats AS
     SELECT
@@ -277,7 +303,10 @@ function creerVuesPrixTotal(db: SQLiteDatabase): void {
     END;
   `);
 
-  // Créer la vue produits
+  // Création de la vue de compatibilité `produits` (alias français de la table `product`)
+  // et de ses trois déclencheurs `INSTEAD OF` (`trg_produits_insert`, `trg_produits_update`,
+  // `trg_produits_delete`) qui répercutent toute écriture vers `product`.
+  // Alimente le catalogue articles dans `(tabs)/produits.tsx`, `nouveau-produit.tsx` et `modifier-produit.tsx`.
   db.execSync(`
     CREATE VIEW produits AS
     SELECT
@@ -349,6 +378,8 @@ export function migrateDatabase(db: SQLiteDatabase): void {
     console.warn('[Migration] Recréation initiale des vues :', err);
   }
 
+  // 2. Active le mode WAL, les clés étrangères et crée le carnet d'audit `schema_migrations`
+  //    pour éviter qu'une migration déjà exécutée soit relancée au démarrage suivant.
   db.execSync(`
     PRAGMA journal_mode = WAL;
     PRAGMA foreign_keys = ON;
@@ -358,6 +389,11 @@ export function migrateDatabase(db: SQLiteDatabase): void {
     );
   `);
 
+  // 3. Crée les tables des budgets à périodes libres :
+  //    - `budget`   : définit une période (`start_date`..`end_date`), le plafond `total`,
+  //                 et l'état d'évaluation de fin de période (`is_evaluated`, `succeeded`) pour les points.
+  //    - `envelope` : stocke le montant alloué à chaque catégorie pour un `budget_id` donné.
+  //    Alimente `budget-mois.tsx`, `allocation-budget.tsx`, `(tabs)/index.tsx`, `(tabs)/analyses.tsx` et `points.tsx`.
   db.execSync(`
     CREATE TABLE IF NOT EXISTS budget (
       id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -379,6 +415,8 @@ export function migrateDatabase(db: SQLiteDatabase): void {
     );
   `);
 
+  // 4. Ajout idempotent de colonnes d'évolution sur `alert_log`, `points_log` et `settings`
+  //    (liaison au `budget_id`, points par période, longueur de série et seuils vert/orange/rouge).
   ajouterColonne(db, `ALTER TABLE alert_log ADD COLUMN user_id INTEGER;`);
   ajouterColonne(db, `ALTER TABLE alert_log ADD COLUMN budget_id INTEGER REFERENCES budget(id) ON DELETE CASCADE;`);
   ajouterColonne(db, `ALTER TABLE points_log ADD COLUMN user_id INTEGER;`);
@@ -389,6 +427,9 @@ export function migrateDatabase(db: SQLiteDatabase): void {
   ajouterColonne(db, `ALTER TABLE settings ADD COLUMN red_from INTEGER NOT NULL DEFAULT 100;`);
   ajouterColonne(db, `ALTER TABLE settings ADD COLUMN streak_length INTEGER NOT NULL DEFAULT 3;`);
 
+  // 5. Applique une seule fois le barème officiel de gamification et les seuils colorés des jauges
+  //    (100 pts/période respectée, +50 bonus après 3 périodes réussies, paliers 300/1000 pts,
+  //    jauge verte <= 79%, orange >= 80%, rouge >= 100%) qui pilotent `points.tsx` et les barres du tableau de bord.
   if (!dejaFaite(db, 'settings_design_v1')) {
     db.execSync(`
       UPDATE settings SET
@@ -407,6 +448,8 @@ export function migrateDatabase(db: SQLiteDatabase): void {
     marquer(db, 'settings_design_v1');
   }
 
+  // 6. Aligne les 16 catégories officielles de départ (type 'product' ou 'expense' et pourcentages
+  //    recommandés) qui alimentent l'assistant `onboarding.tsx` et `allocation-budget.tsx`.
   if (!dejaFaite(db, 'categories_screen41_v1')) {
     const officiels: [string, number, string][] = [
       ['Alimentation', 40, 'product'],
@@ -435,6 +478,9 @@ export function migrateDatabase(db: SQLiteDatabase): void {
     marquer(db, 'categories_screen41_v1');
   }
 
+  // 7. Migre les anciens budgets mensuels civils (`month_budget` / `category_budget` au format 'YYYY-MM')
+  //    vers les tables à périodes libres (`budget` et `envelope`) et rattache les anciens journaux
+  //    `alert_log` / `points_log` au `budget_id` correspondant pour conserver tout l'historique utilisateur.
   if (!dejaFaite(db, 'month_budget_to_budget_v1')) {
     // Un mois civil devient une période du 1er au dernier jour
     db.execSync(`
@@ -499,6 +545,13 @@ export function migrateDatabase(db: SQLiteDatabase): void {
   creerVuesPrixTotal(db);
 
   // --- MIGRATION SYSTÈME FAMILIAL & CATÉGORIES SUR MESURE (MASROUF FAMILLE) ---
+  // Colonnes ajoutées sur `user` pour le mode Famille Parent/Enfant :
+  // - `parent_id`       : identifiant du compte Parent responsable de cet Enfant.
+  // - `family_id`       : identifiant du foyer familial partagé.
+  // - `account_type`    : type de compte ('personal', 'family', 'child').
+  // - `balance`         : solde disponible actuel du compte (alimente l'accueil Enfant et Parent).
+  // - `allocated_total` : total cumulé des montants reçus ou alloués.
+  // - `family_name`     : nom affiché du foyer familial sur l'espace Parent (`(admin)/dashboard.tsx`, `(admin)/enfants.tsx`).
   ajouterColonne(db, `ALTER TABLE user ADD COLUMN parent_id TEXT;`);
   ajouterColonne(db, `ALTER TABLE user ADD COLUMN family_id TEXT;`);
   ajouterColonne(db, `ALTER TABLE user ADD COLUMN account_type TEXT DEFAULT 'personal';`);
@@ -506,12 +559,35 @@ export function migrateDatabase(db: SQLiteDatabase): void {
   ajouterColonne(db, `ALTER TABLE user ADD COLUMN allocated_total REAL NOT NULL DEFAULT 0;`);
   ajouterColonne(db, `ALTER TABLE user ADD COLUMN family_name TEXT;`);
 
+  // Colonnes ajoutées sur `category` pour les catégories personnalisées et familiales (`gerer-categories.tsx`) :
+  // - `user_id`     : propriétaire de la catégorie sur mesure (NULL pour les catégories système).
+  // - `description` : note descriptive optionnelle affichée dans la gestion des catégories.
+  // - `color`       : couleur hexadécimale personnalisée du badge/icône à l'écran.
+  // - `is_custom`   : 1 si créée par l'utilisateur ou le Parent, 0 si catégorie standard.
+  // - `scope`       : portée de visibilité ('personal' pour soi, 'family' partagée avec les enfants).
   ajouterColonne(db, `ALTER TABLE category ADD COLUMN user_id TEXT;`);
   ajouterColonne(db, `ALTER TABLE category ADD COLUMN description TEXT;`);
   ajouterColonne(db, `ALTER TABLE category ADD COLUMN color TEXT;`);
   ajouterColonne(db, `ALTER TABLE category ADD COLUMN is_custom INTEGER DEFAULT 0;`);
   ajouterColonne(db, `ALTER TABLE category ADD COLUMN scope TEXT DEFAULT 'personal';`);
 
+  // Création des 4 tables relationnelles du module Masrouf Famille et normalisation des comptes :
+  //   1. `family_fund`       : caisse centrale familiale gérée par le Parent (`balance` disponible
+  //                            et `total_contributions` cumulées). Alimente la carte de trésorerie
+  //                            familiale et les vérifications de dotation dans `(admin)/dashboard.tsx` et `(admin)/enfants.tsx`.
+  //   2. `family_allocation` : journal des versements/allocations effectués par le Parent vers un Enfant
+  //                            (`parent_id`, `child_id`, `child_name`, `amount`, `note`, `date`).
+  //                            Alimente l'historique des transferts dans `(admin)/enfants.tsx`,
+  //                            `(admin)/historique.tsx` et le solde reçu côté Enfant (`(tabs)/index.tsx`).
+  //   3. `money_request`     : demandes d'argent soumises par un Enfant à son Parent (`amount`, `reason`,
+  //                            `status` = 'pending' / 'approved' / 'rejected', `responded_at`).
+  //                            Persiste les requêtes d'argent de poche entre l'interface Enfant et le Parent.
+  //   4. `family_budget`     : budgets familiaux périodiques du Parent (`start_date`, `end_date`, `total`)
+  //                            avec répartition JSON (`allocations` par enfant/enveloppe).
+  //                            Alimente les graphiques et suivis multi-membres dans `(admin)/budget-analyses.tsx`
+  //                            et `(admin)/enfants.tsx`.
+  //   5. Mises à jour de sécurité/cohérence : convertit l'ancien rôle `'admin'` en `'parent'`
+  //      et maintient `is_active = 1` pour éviter tout blocage de compte.
   db.execSync(`
     CREATE TABLE IF NOT EXISTS family_fund (
       id TEXT PRIMARY KEY,

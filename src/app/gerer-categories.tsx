@@ -20,26 +20,40 @@
  * - La liste des catégories réparties entre 'Produits d'épicerie' et 'Dépenses fixes',
  *   avec un bouton tactile réactif à droite de chaque ligne basculant entre 'Choisir' et '✓ Sélectionné'.
  * - Une bannière d'alerte jaune si l'utilisateur décoche tout ('Sélectionnez au moins une catégorie').
+ * - Des bannières de succès (verte) ou d'erreur (rouge) lors de la suppression d'une catégorie personnalisée.
  * - Un grand bouton vert 'Enregistrer les catégories (X)' affichant le nombre d'éléments sélectionnés.
  * - Un bouton secondaire clair 'Annuler'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useRouter`) : retour arrière ou redirection directe vers l'onglet d'accueil `/(tabs)` avec ancre sur les catégories.
+ * - `react` (`useState`) : gestion des IDs de catégories cochées (`selected`) et des bannières de retour utilisateur.
+ * - `react-native` (`Alert`, `Platform`, `StyleSheet`, `Text`, `TouchableOpacity`, `View`) : boîte de confirmation de suppression native vs navigateur web et feuille de styles.
+ * - `@expo/vector-icons` (`Ionicons`) : icônes vectorielles disponibles pour les contrôles visuels de l'écran.
+ * - Composants internes (`CategoryPicker`, `Screen`, `AlertBanner`, `Body`, `Button`, `Eyebrow`, `SectionTitle`) : grille interactive des catégories et mise en page cohérente.
+ * - Thème, Store, Types & i18n (`colors`, `useStore`, `Category`, `useTranslation`) : palette vert forêt, persistance SQLite (`setUserCategories`, `deleteCustomCategory`) et traductions FR/AR.
  */
 
+// Hook de navigation Expo Router utilisé pour revenir en arrière ou rediriger vers `/(tabs)` après enregistrement
 import { useRouter } from 'expo-router';
+// `React` et `useState` gérant la liste des catégories sélectionnées ainsi que les messages de succès ou d'erreur de suppression
 import React, { useState } from 'react';
+// Primitives React Native : `Alert` (dialogue natif de confirmation) et `Platform` (détection Web pour `window.confirm`), plus `StyleSheet`, `Text`, `TouchableOpacity`, `View`
 import { Alert, Platform, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+// Icônes vectorielles Ionicons utilisées pour l'interface graphique d'actions complémentaires
 import { Ionicons } from '@expo/vector-icons';
-// Composant réutilisable de sélection de catégories avec cartes tactiles et boutons bascule
+// Composant réutilisable de sélection affichant les catégories réparties en deux sections avec bascule et bouton de suppression
 import { CategoryPicker } from '@/components/CategoryPicker';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques d'interface : bannières colorées (succès/erreur/avertissement), texte descriptif, boutons, surtitre et titre de section
 import { AlertBanner, Body, Button, Eyebrow, SectionTitle } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, blanc)
+// Palette officielle de couleurs (vert forêt `colors.forest`, blanc `colors.white`) utilisée dans les styles de boutons
 import { colors } from '@/constants/theme';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite fournissant le catalogue `db.categories`, le profil `me` et les actions (`deleteCustomCategory`, `setUserCategories`)
 import { useStore } from '@/state/store';
+// Type TypeScript `Category` décrivant la structure d'une catégorie (id, nom, type produit/dépense, statut personnalisé)
 import type { Category } from '@/state/types';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (traduction FR/AR) et `isRTL` (alignement droite-gauche)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -54,21 +68,29 @@ export default function ManageCategoriesScreen() {
   // Fonctions de traduction et sens de lecture
   const { t, isRTL } = useTranslation();
 
-  // État local : tableau contenant les IDs des catégories actuellement sélectionnées par l'utilisateur
+  // État local : tableau contenant les IDs des catégories actuellement sélectionnées par l'utilisateur (repli sur les catégories actives par défaut)
   const [selected, setSelected] = useState<string[]>(() => {
     if (me?.categoryIds && me.categoryIds.length > 0) return me.categoryIds;
     return db.categories
       .filter((c) => c.active && (db.defaultPercentages[c.id] > 0 || (c as any).isDefault))
       .map((c) => c.id);
   });
+  // Message d'erreur rouge si la suppression d'une catégorie utilisée échoue dans SQLite
   const [deleteError, setDeleteError] = useState('');
+  // Message de confirmation vert affiché en haut de l'écran après une opération réussie
   const [successMsg, setSuccessMsg] = useState('');
 
+  // Ajoute ou retire l'identifiant d'une catégorie de la liste `selected` au toucher
   const toggle = (id: string) =>
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
 
+  /**
+   * MISSION DE LA FONCTION (`handleDelete`) :
+   * Supprimer une catégorie personnalisée après confirmation utilisateur (modale Web ou `Alert.alert` mobile).
+   * Appelle `actions.deleteCustomCategory(id)` qui vérifie dans SQLite que la catégorie n'est liée à aucun achat/dépense.
+   */
   const handleDelete = (id: string) => {
     const cat = db.categories.find((c) => c.id === id);
     const catName = cat?.name ?? '';
@@ -82,6 +104,7 @@ export default function ManageCategoriesScreen() {
       }
     };
 
+    // Sur navigateur web, `Alert.alert` n'affiche pas de dialogue : on utilise `window.confirm`
     if (Platform.OS === 'web') {
       const confirmed = typeof window !== 'undefined'
         ? window.confirm(`Voulez-vous vraiment supprimer la catégorie "${catName}" ?`)
@@ -92,6 +115,7 @@ export default function ManageCategoriesScreen() {
       return;
     }
 
+    // Sur iOS et Android, affiche la boîte de dialogue native avec bouton destructif rouge
     Alert.alert(
       t('confirmer'),
       `Voulez-vous vraiment supprimer la catégorie "${catName}" ?`,
@@ -106,6 +130,11 @@ export default function ManageCategoriesScreen() {
     );
   };
 
+  /**
+   * MISSION DE LA FONCTION (`handleSave`) :
+   * Persister les catégories sélectionnées dans SQLite via `actions.setUserCategories(selected)`,
+   * puis rediriger vers le tableau de bord `/(tabs)` avec bannière de succès et défilement automatique.
+   */
   const handleSave = () => {
     actions.setUserCategories(selected);
     const msg = isRTL ? 'تم حفظ الفئات بنجاح!' : 'Catégories enregistrées avec succès !';
@@ -190,12 +219,15 @@ export default function ManageCategoriesScreen() {
   );
 }
 
+// Feuilles de styles StyleSheet de la gestion des catégories
 const styles = StyleSheet.create({
+  // Ligne d'en-tête alignant titre et action éventuelle
   headerRow: {
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 8,
   },
+  // Bouton pilule vert forêt pour ajouter une catégorie
   addBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -205,6 +237,7 @@ const styles = StyleSheet.create({
     paddingVertical: 7,
     borderRadius: 20,
   },
+  // Texte blanc gras à l'intérieur du bouton pilule
   addBtnText: {
     color: colors.white,
     fontSize: 12,

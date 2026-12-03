@@ -24,27 +24,37 @@
  *   3. 'Non alloué' : solde encore disponible pour d'autres catégories (vert) ou déficit (rouge).
  * - La liste des champs de saisie pour chaque catégorie avec indication du pourcentage suggéré.
  * - Une bannière rouge explicative en cas de dépassement, ou une bannière bleue s'il reste des fonds libres.
- * - Un grand bouton vert 'Créer mon budget' qui enregistre les données et ouvre directement le tableau de bord.
+ * - Un grand bouton vert 'Créer mon budget' (ou 'Enregistrer la répartition' en édition/compte enfant) qui enregistre les données et ouvre directement le tableau de bord.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : récupération des dates/montant transmis et navigation vers le tableau de bord ou la gestion des catégories.
+ * - `react` (`useMemo`, `useState`) : mémorisation des calculs d'allocations et gestion réactive des montants saisis.
+ * - `react-native` (`View`) : conteneur de mise en page pour la barre d'actions et le bloc d'avertissement si aucune catégorie n'est suivie.
+ * - Composants internes (`Screen`, `InfoRow`, `AlertBanner`, `Button`, `Eyebrow`, `Input`) : mise en page homogène, lignes bicolores, bannières et champs numériques.
+ * - Store & utilitaires (`useStore`, `format`, `i18n`, `budgetReevaluation`, `categoryMatching`) : sauvegarde SQLite ACID, formatage DT à 3 décimales, traduction/RTL et calcul automatique à 100%.
  */
 
+// Hooks de navigation Expo Router : `useLocalSearchParams` lit les paramètres (start, end, total) et `useRouter` navigue vers l'accueil ou les catégories
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// `React`, `useMemo` (mise en cache des catégories actives et de la réévaluation auto) et `useState` (état contrôlé des champs par catégorie)
 import React, { useMemo, useState } from 'react';
+// Conteneur natif `View` utilisé pour aligner les deux boutons d'action (Gérer / Auto-répartition) et encadrer le message si 0 catégorie
 import { View } from 'react-native';
-// Ligne d'information bicolore synthétique
+// Ligne d'information bicolore synthétique affichant à l'écran les 3 indicateurs (Budget total, Alloué, Non alloué)
 import { InfoRow } from '@/components/Cards';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante sécurisée
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques d'interface : bannières colorées (rouge/bleue/jaune), boutons verts/menthe, surtitre majuscule et champs numériques DT
 import { AlertBanner, Button, Eyebrow, Input } from '@/components/ui';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite fournissant le catalogue de catégories (`db`), le profil (`me`) et les mutations (`actions.saveBudget`)
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul et formatage monétaire tunisien (3 décimales)
+// Utilitaires de formatage et calcul : nombre de jours, formatage DT (`dt`, `money`), plage de dates (`fmtRange`), bornes mensuelles et conversion numérique (`toNum`)
 import { daysBetween, dt, fmtRange, getExactMonthBounds, money, todayISO, toNum } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (traduction FR/AR), `isRTL` (inversion droite-gauche), `langue` et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
-// Moteur de réévaluation automatique des allocations basé sur la consommation réelle
+// Moteur d'auto-répartition (`computeAutomatedBudgetAllocations`) calculant des montants suggérés à 100% d'après l'historique réel du mois précédent
 import { computeAutomatedBudgetAllocations } from '@/utils/budgetReevaluation';
-// Rapprochement et catégorie canonique Enfant
+// Utilitaires de détection de la catégorie familiale « Enfant » (`findEnfantCategory`, `CANONICAL_ENFANT_ID`) pour les comptes parents/admins
 import { findEnfantCategory, CANONICAL_ENFANT_ID } from '@/utils/categoryMatching';
 
 /**
@@ -105,6 +115,7 @@ export default function AllocateBudgetScreen() {
     return ids;
   }, [me?.categoryIds, me?.role, db.categories, db.defaultPercentages]);
 
+  // Liste complète des objets catégories actifs retenus pour générer les champs de saisie à l'écran
   const cats = useMemo(() => {
     return db.categories.filter((c) => userCatIds.includes(c.id) && c.active);
   }, [db.categories, userCatIds]);
@@ -115,6 +126,7 @@ export default function AllocateBudgetScreen() {
     return computeAutomatedBudgetAllocations(db, me.id, normalizedStart, normalizedEnd, totalN, userCatIds);
   }, [db, me, normalizedStart, normalizedEnd, totalN, userCatIds]);
 
+  // Recherche dans SQLite d'un budget déjà existant pour le même utilisateur et le même mois afin de pré-remplir ou mettre à jour
   const existingBudget = useMemo(() => {
     if (!me) return null;
     return (
@@ -126,7 +138,13 @@ export default function AllocateBudgetScreen() {
     );
   }, [db.budgets, me, normalizedStart]);
 
-  // Fonction de calcul de répartition exacte à 100% du budget entre les catégories
+  /**
+   * MISSION DE LA FONCTION (`getProportionalAllocations`) :
+   * Calculer l'auto-répartition exacte à 100 % du montant total `totalN` sur toutes les catégories actives `cats`.
+   * - Utilise en priorité le moteur intelligent `automatedReeval` (basé sur la consommation réelle précédente).
+   * - Sinon, applique une règle proportionnelle sur `db.defaultPercentages` (poids minimum 5) avec ajustement du
+   *   reste exact sur la dernière catégorie pour éviter tout écart d'arrondi au millime (3 décimales).
+   */
   const getProportionalAllocations = () => {
     const initialMap: Record<string, string> = {};
     if (automatedReeval && automatedReeval.allocations.length > 0) {
@@ -151,6 +169,11 @@ export default function AllocateBudgetScreen() {
     return initialMap;
   };
 
+  /**
+   * Détermine les valeurs initiales affichées dans les champs :
+   * - Si un budget existant contient déjà des allocations (> 0), on les restaure telles quelles.
+   * - Sinon, on déclenche l'auto-répartition à 100 % via `getProportionalAllocations()`.
+   */
   const getInitialAllocations = () => {
     if (existingBudget && existingBudget.allocations) {
       const hasAny = Object.values(existingBudget.allocations).some((v) => (v ?? 0) > 0);
@@ -166,7 +189,7 @@ export default function AllocateBudgetScreen() {
     return getProportionalAllocations();
   };
 
-  // Initialisation intelligente : pré-remplissage des enveloppes réparties exactement à 100% ou existantes
+  // Initialisation intelligente : état React stockant les montants saisis par ID de catégorie (chaînes pour édition décimale fluide)
   const [vals, setVals] = useState<Record<string, string>>(getInitialAllocations);
 
   // Conversion numérique en temps réel de tous les montants saisis
@@ -182,6 +205,7 @@ export default function AllocateBudgetScreen() {
   // Détection d'un dépassement par rapport au budget global (tolérance de 0.0005 DT pour arrondis)
   const over = sum - totalN > 0.0005;
 
+  // Détection du rôle enfant : adapte le libellé du bouton principal en « Enregistrer la répartition »
   const isChild = me?.role === 'child' || me?.accountType === 'child';
 
   /**
@@ -199,11 +223,12 @@ export default function AllocateBudgetScreen() {
     // Sécurité : bloque la validation si dépassement ou total nul/invalide
     if (over || !Number.isFinite(totalN) || totalN <= 0) return;
     
+    // Si l'utilisateur n'avait pas encore persisté sa liste de catégories dans SQLite, on la sauvegarde avant le budget
     if (me && (!me.categoryIds || me.categoryIds.length === 0)) {
       actions.setUserCategories(userCatIds);
     }
 
-    // Écriture atomique dans SQLite avec bornes exactes de mois
+    // Écriture atomique dans SQLite avec bornes exactes de mois (ne conserve que les enveloppes > 0 DT)
     actions.saveBudget({
       id: existingBudget?.id,
       start: normalizedStart,
@@ -256,7 +281,7 @@ export default function AllocateBudgetScreen() {
         tone={over ? 'danger' : 'good'}
       />
 
-      {/* Boutons d'action : rééquilibrage automatique et gestion des catégories */}
+      {/* Boutons d'action : gestion des catégories suivies et bouton d'auto-répartition à 100% (adapté RTL/LTR) */}
       <View
         style={{
           marginVertical: 6,
@@ -266,11 +291,13 @@ export default function AllocateBudgetScreen() {
           gap: 10,
         }}
       >
+        {/* Bouton secondaire menthe : ouvre l'écran de personnalisation des catégories */}
         <Button
           label={isRTL ? 'إدارة الفئات' : 'Gérer les catégories'}
           variant="secondary"
           onPress={() => router.push('/gerer-categories')}
         />
+        {/* Bouton secondaire menthe : recalcule instantanément 100% des enveloppes via `getProportionalAllocations()` */}
         <Button
           label={isRTL ? 'إعادة التوزيع التلقائي 100%' : 'Répartir automatiquement (100%)'}
           variant="secondary"
@@ -278,7 +305,7 @@ export default function AllocateBudgetScreen() {
         />
       </View>
 
-      {/* Boucle de génération d'un champ de saisie pour chaque catégorie active */}
+      {/* Boucle de génération d'un champ de saisie décimale pour chaque catégorie active avec rappel du % suggéré */}
       {cats.map((c) => (
         <Input
           key={c.id}
@@ -311,7 +338,7 @@ export default function AllocateBudgetScreen() {
         />
       )}
 
-      {/* Bouton vert forêt : actif uniquement si la somme ne dépasse pas le budget total */}
+      {/* Bouton vert forêt : actif uniquement si la somme ne dépasse pas le budget total et qu'au moins 1 catégorie existe */}
       <Button
         label={
           isChild || existingBudget
@@ -322,7 +349,7 @@ export default function AllocateBudgetScreen() {
         disabled={over || cats.length === 0}
       />
 
-      {/* Avertissement si aucune catégorie n'est suivie par l'utilisateur */}
+      {/* Avertissement jaune + bouton d'accès rapide si aucune catégorie n'est suivie par l'utilisateur */}
       {cats.length === 0 ? (
         <View style={{ gap: 10 }}>
           <AlertBanner

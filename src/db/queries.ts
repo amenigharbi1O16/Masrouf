@@ -1,7 +1,30 @@
 // ============================================================
 // FICHIER : src/db/queries.ts
-// RÔLE    : Fonctions d'accès aux données SQLite pour Masrouf.
-//           Toutes les requêtes sont paramétrées (anti-injection SQL).
+// MISSION DU FICHIER :
+//   Regrouper l'ensemble des requêtes SQLite paramétrées (lecture et écriture)
+//   et des structures TypeScript métier permettant à Masrouf d'interroger
+//   et de mettre à jour les profils, dépenses, produits, budgets par périodes,
+//   gamification et analyses statistiques en millimes entiers.
+//
+// RÔLE DANS L'APPLICATION :
+//   Fonctions d'accès aux données SQLite pour Masrouf.
+//   Toutes les requêtes sont paramétrées (`?` anti-injection SQL).
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Centralise les appels SQL typés (notamment `updateLangue` appelée directement
+//   par `src/utils/i18n.ts` pour persister la langue et la direction RTL/LTR) et
+//   fournit les requêtes analytiques avancées (calculs en millimes entiers,
+//   comparaison inter-périodes, top dépenses et évolution des prix unitaires).
+//
+// CE QUI EST AFFICHÉ À L'ÉCRAN :
+//   Alimente la langue active de l'interface (FR / AR RTL / EN), les totaux de
+//   dépenses en DT, les jauges d'enveloppes vert/orange/rouge, l'historique des points,
+//   les graphiques d'analyses par période et les courbes de comparaison de prix.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `./database` (`db`) : importe l'instance SQLite synchrone ouverte par `expo-sqlite`
+//     (`masrouf.db`) sur Android/iOS, ou son miroir `localStorage` (`database.web.ts`)
+//     sur navigateur Web, permettant des requêtes synchrones instantanées hors-ligne.
 //
 // ORGANISATION :
 //   Section A — Authentification, Sécurité & Utilisateurs
@@ -10,9 +33,16 @@
 //   Section D — Catégories & Magasins (Référentiel)
 //   Section E — Budgets par enveloppes & Analyses mensuelles
 //   Section F — Gamification & Historique des points
-//   Section G — Supervision Administrateur (Statistiques globales 100% anonymes)
+//   Section G — Préférences utilisateur, Catégories personnalisées & Statistiques
+//   Section H — Analyses budgétaires par période précise (calculs en millimes)
+//   NOTE ARCHITECTURALE : Dans la version actuelle de Masrouf, l'écran et le store principal
+//   passent par `src/state/sqlite-bridge.ts` ; ce fichier conserve notamment `updateLangue`
+//   (utilisée par `src/utils/i18n.ts`) et des requêtes SQLite héritées ou analytiques.
 // ============================================================
 
+// Module interne `./database` : fournit l'objet `db` (`SQLiteDatabase` d'`expo-sqlite` sur mobile
+// ou adaptateur `localStorage` via `database.web.ts` sur Web) pour exécuter toutes les requêtes
+// SQL synchrones qui alimentent la persistance locale et l'interface hors-ligne.
 import { db } from './database';
 
 // ============================================================
@@ -141,8 +171,11 @@ export type PointsSettings = {
   seuil_econome: number;
   /** Seuil de points requis pour décrocher le niveau Expert */
   seuil_expert: number;
+  /** Pourcentage maximum affiché en vert sur les jauges budgétaires (ex: 79%) */
   green_until: number;
+  /** Pourcentage à partir duquel l'alerte orange/or se déclenche (ex: 80%) */
   orange_from: number;
+  /** Pourcentage à partir duquel l'alerte rouge/corail de dépassement se déclenche (ex: 100%) */
   red_from: number;
 };
 
@@ -174,10 +207,13 @@ export type CompteAdmin = {
   created_at: string;
 };
 
+/** Agrégat des dépenses d'une catégorie utilisé pour les graphiques camembert/barres */
 export type DepenseParCategorie = {
+  /** Nom de la catégorie affiché dans la légende du graphique */
   categorie_nom: string;
   /** Icône vectorielle de la catégorie associée */
   categorie_icone: string;
+  /** Montant cumulé dépensé dans cette catégorie en Dinars Tunisiens (DT) */
   total: number;
 };
 
@@ -403,16 +439,34 @@ export function updateUserPassword(
  *   Permet à l'administrateur de dépanner un utilisateur ayant oublié ses identifiants.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   Affiche le mot de passe temporaire à l'administrateur sur l'écran `mot-de-passe-temporaire.tsx`.
+ *   Fonction SQLite héritée conservée pour compatibilité (aucun écran `mot-de-passe-temporaire.tsx` dans la version actuelle ; utiliser `enfants.tsx` pour le Parent).
  *   Dès la prochaine connexion de cet utilisateur, l'écran `changer-mot-de-passe.tsx` s'ouvrira obligatoirement.
  */
 /**
- * Fonction de vérification des privilèges (conservation de compatibilité)
+ * MISSION DE LA FONCTION : verifierPrivilegeAdmin
+ *   Point d'accroche historique de contrôle des privilèges administrateur.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Conservée pour la rétro-compatibilité des appels depuis `resetUserPassword`,
+ *   `deleteUserAndData` et `updatePointsSettings` (aucun blocage restrictif côté SQLite local).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Aucun rendu visuel direct.
  */
 export function verifierPrivilegeAdmin(_adminUserId?: number): void {
   // Rétrocompatibilité : aucune restriction bloquante
 }
 
+/**
+ * MISSION DE LA FONCTION : resetUserPassword
+ *   Applique un mot de passe temporaire et force `must_change_password = 1` sur le compte ciblé.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Fonction SQLite héritée permettant de forcer le renouvellement du mot de passe.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   À la prochaine connexion du compte, redirige obligatoirement vers `changer-mot-de-passe.tsx`.
+ */
 export function resetUserPassword(
   userId: number,
   tempPasswordHash: string,
@@ -1063,6 +1117,19 @@ export function countActiveAdmins(): number {
   // SECTION D — CATEGORIES ET MAGASINS
   // ============================================================
 
+  /**
+   * MISSION DE LA FONCTION : getAllCategories
+   *   Récupère le catalogue des catégories depuis la vue `categories` (filtré sur les
+   *   catégories actives/visibles par défaut, ou exhaustif si `uniquementVisibles = false`).
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Fournit les catégories triées (catégories par défaut en tête, puis ordre alphabétique)
+   *   pour les sélecteurs d'enveloppes et formulaires d'achats.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Alimente les puces et listes déroulantes de catégories dans `onboarding.tsx`,
+   *   `gerer-categories.tsx`, `nouvel-achat.tsx` et `nouvelle-depense.tsx`.
+   */
   export function getAllCategories(uniquementVisibles: boolean = true): Categorie[] {
     if (uniquementVisibles) {
       return db.getAllSync<Categorie>(
@@ -1072,10 +1139,34 @@ export function countActiveAdmins(): number {
     return db.getAllSync<Categorie>(`SELECT * FROM categories ORDER BY nom ASC`);
   }
 
+  /**
+   * MISSION DE LA FONCTION : getAllMagasins
+   *   Liste toutes les enseignes commerciales enregistrées dans la table `magasins`
+   *   (enseignes tunisiennes par défaut + magasins ajoutés par l'utilisateur).
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Alimente l'auto-complétion du champ magasin lors de la saisie d'un achat.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Affiche les suggestions d'enseignes (Carrefour, Monoprix, Mg, etc.) sous le champ
+   *   magasin dans `nouvel-achat.tsx` et dans les filtres de `comparer-prix.tsx`.
+   */
   export function getAllMagasins(): Magasin[] {
     return db.getAllSync<Magasin>(`SELECT * FROM magasins ORDER BY nom ASC`);
   }
 
+  /**
+   * MISSION DE LA FONCTION : findOrCreateMagasin
+   *   Recherche un magasin par son nom (insensible à la casse) ou l'insère dans `magasins`
+   *   s'il n'existe pas encore, puis retourne son identifiant numérique.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Permet à l'utilisateur de saisir librement une nouvelle épicerie ou grande surface
+   *   qui sera immédiatement mémorisée pour ses prochains tickets.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Fait apparaître la nouvelle enseigne dans les suggestions lors des achats suivants.
+   */
   export function findOrCreateMagasin(nom: string): number {
     const propre = nom.trim();
     if (!propre) return 1;
@@ -1088,6 +1179,18 @@ export function countActiveAdmins(): number {
     return res.lastInsertRowId;
   }
 
+  /**
+   * MISSION DE LA FONCTION : reassignerDepensesCategorieVersAutres
+   *   Transfère tous les produits et achats rattachés à une catégorie supprimée/archivée
+   *   vers la catégorie système protégée `'Autres'`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Préserve l'intégrité historique des totaux dépensés lorsqu'une catégorie personnalisée
+   *   est retirée, évitant toute dépense orpheline.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Conserve les montants exacts dans les graphiques de `(tabs)/analyses.tsx` sous l'intitulé « Autres ».
+   */
   export function reassignerDepensesCategorieVersAutres(ancienneCategorieId: number): void {
     const autresCat = db.getFirstSync<{ id: number }>(
       `SELECT id FROM categories WHERE nom = 'Autres' COLLATE NOCASE`
@@ -1111,22 +1214,32 @@ export function countActiveAdmins(): number {
   // SECTION E — BUDGETS PAR ENVELOPPES
   // ============================================================
 
+  /** Représentation SQLite d'une période budgétaire libre (table `budget`) */
   export type BudgetPeriode = {
     id: number;
     user_id: number;
+    /** Date de début de la période au format ISO YYYY-MM-DD */
     start_date: string;
+    /** Date de fin de la période au format ISO YYYY-MM-DD */
     end_date: string;
+    /** Plafond budgétaire global alloué à cette période en DT */
     total: number;
+    /** 1 si la période terminée a déjà attribué/évalué ses points de gamification */
     is_evaluated: number;
+    /** 1 si le total dépensé est resté <= au budget alloué, 0 sinon */
     succeeded: number;
   };
 
+  /** Ligne de répartition d'une enveloppe de catégorie au sein d'un budget */
   export type LigneEnveloppe = {
     categorie_id: number;
+    /** Plafond alloué à cette catégorie en DT */
     montant: number;
+    /** Part correspondante en pourcentage du budget total */
     pourcentage: number;
   };
 
+  /** Brouillon non sauvegardé proposé lors de la recopie d'une période précédente */
   export type BrouillonBudget = {
     total: number;
     enveloppes: LigneEnveloppe[];
@@ -1134,12 +1247,16 @@ export function countActiveAdmins(): number {
     source_end: string;
   };
 
+  /**
+   * Calcule le dernier jour calendaire réel d'un mois `'YYYY-MM'` (ex: `'2026-02'` -> `'2026-02-28'`).
+   */
   function dernierJourDuMois(mois: string): string {
     const [annee, m] = mois.split('-').map(Number);
     const fin = new Date(annee, m, 0).getDate();
     return `${mois}-${String(fin).padStart(2, '0')}`;
   }
 
+  /** Normalise une ligne brute SQLite de la table `budget` vers `BudgetPeriode | null`. */
   function lireBudget(row: {
     id: number;
     user_id: number;
@@ -1153,6 +1270,18 @@ export function countActiveAdmins(): number {
     return row;
   }
 
+  /**
+   * MISSION DE LA FONCTION : getBudgetCouvrant
+   *   Retourne la période budgétaire de l'utilisateur dont la plage `[start_date, end_date]`
+   *   couvre la date ISO donnée (`isoDate`).
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Permet de déterminer instantanément le budget actif pour aujourd'hui ou pour une date
+   *   saisie sur un ticket, même lorsque l'utilisateur suit des budgets à la semaine ou de paie à paie.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Alimente la carte de plafond et le reste à dépenser sur `(tabs)/index.tsx` et `budget-mois.tsx`.
+   */
   // Budget dont la période contient ce jour. Filtré par user_id.
   export function getBudgetCouvrant(userId: number, isoDate: string): BudgetPeriode | null {
     return lireBudget(
@@ -1167,6 +1296,17 @@ export function countActiveAdmins(): number {
     );
   }
 
+  /**
+   * MISSION DE LA FONCTION : getMonthlyBudget
+   *   Recherche le budget de l'utilisateur qui chevauche le mois civil `'YYYY-MM'` demandé.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Fait le pont entre l'ancien modèle mensuel et les périodes flexibles (`budget`)
+   *   pour récupérer l'identifiant, le plafond global et les dates réelles de la période.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Affiche le budget global et les dates de validité sur `budget-mois.tsx` et `allocation-budget.tsx`.
+   */
   export function getMonthlyBudget(
     userId: number,
     mois: string
@@ -1199,13 +1339,24 @@ export function countActiveAdmins(): number {
     };
   }
 
+  /** Résultat typé d'enregistrement d'une période budgétaire avec code d'erreur métier explicite */
   export type ResultatBudget =
     | { ok: true; id: number }
     | { ok: false; code: 'dates' | 'chevauchement' | 'total' | 'somme' };
 
   /**
-   * Enregistre une période. Ne copie jamais une période toute seule :
-   * l'appelant doit avoir montré les montants et attendu le bouton.
+   * MISSION DE LA FONCTION : enregistrerBudget
+   *   Valide et enregistre une période budgétaire (`budget`) et ses enveloppes (`envelope`).
+   *   Vérifie la validité des dates (`endDate >= startDate`), le total positif, le respect du plafond
+   *   (`somme des enveloppes <= total`) et l'absence de chevauchement avec une autre période.
+   *   Ne copie jamais une période toute seule : l'appelant doit avoir montré les montants et attendu le bouton.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Garantit la cohérence comptable des budgets créés ou modifiés depuis `budget-mois.tsx` et `allocation-budget.tsx`.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   En cas d'erreur (`dates`, `chevauchement`, `total`, `somme`), permet d'afficher le message d'alerte
+   *   précis ; en cas de succès, met à jour les enveloppes et jauges du tableau de bord.
    */
   export function enregistrerBudget(
     userId: number,
@@ -1260,6 +1411,17 @@ export function countActiveAdmins(): number {
     return { ok: true, id };
   }
 
+  /**
+   * MISSION DE LA FONCTION : saveMonthlyBudget
+   *   Enveloppe de compatibilité mensuelle qui délègue la création/mise à jour du budget
+   *   et de ses enveloppes à `enregistrerBudget`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Simplifie l'enregistrement d'un budget mensuel complet depuis les écrans de configuration budgétaire.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Actualise le plafond global et les enveloppes visibles sur `(tabs)/index.tsx` et `allocation-budget.tsx`.
+   */
   export function saveMonthlyBudget(
     userId: number,
     mois: string,
@@ -1278,8 +1440,17 @@ export function countActiveAdmins(): number {
   }
 
   /**
-   * Prépare la copie. N'écrit rien. La période source est la dernière
-   * qui se termine avant la date de début choisie.
+   * MISSION DE LA FONCTION : brouillonPeriodePrecedente
+   *   Prépare la copie d'une période précédente sans rien écrire en base : récupère la dernière
+   *   période terminée avant `startDate` ainsi que le détail de ses enveloppes et pourcentages.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Permet à l'utilisateur de pré-remplir rapidement son nouveau budget à partir de ses habitudes passées
+   *   tout en gardant la main avant de confirmer.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Pré-remplit les champs de montants et pourcentages dans `budget-mois.tsx` / `allocation-budget.tsx`
+   *   lors de l'appui sur « Copier la période précédente ».
    */
   export function brouillonPeriodePrecedente(
     userId: number,
@@ -1308,9 +1479,19 @@ export function countActiveAdmins(): number {
     };
   }
 
-  // ------------------------------------------------------------
-  // getEnveloppesBudget : Calcule la consommation en temps réel de chaque enveloppe
-  // ------------------------------------------------------------
+  /**
+   * MISSION DE LA FONCTION : getEnveloppesBudget
+   *   Calcule la consommation en temps réel de chaque enveloppe budgétaire allouée
+   *   sur la plage exacte `[start_date, end_date]` de la période couvrant `mois`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Croise les plafonds de la table `envelope` avec la somme réelle des achats et dépenses (`achats`)
+   *   afin de calculer le restant disponible et le pourcentage consommé.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Alimente les cartes d'enveloppes, les barres de progression colorées (vert/orange/rouge)
+   *   et les montants restants sur `(tabs)/index.tsx` et `allocation-budget.tsx`.
+   */
   export function getEnveloppesBudget(userId: number, mois: string): EnveloppeBudget[] {
     const budget = getMonthlyBudget(userId, mois);
     if (!budget) return [];
@@ -1371,9 +1552,17 @@ export function countActiveAdmins(): number {
     });
   }
 
-  // ------------------------------------------------------------
-  // getNonBudgetedDepenses : Dépenses faites dans des catégories sans enveloppe
-  // ------------------------------------------------------------
+  /**
+   * MISSION DE LA FONCTION : getNonBudgetedDepenses
+   *   Additionne toutes les dépenses effectuées dans des catégories qui ne possèdent
+   *   aucune enveloppe allouée dans le budget actif de la période.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Empêche que des dépenses hors-enveloppes passent inaperçues dans le suivi budgétaire.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Affiche la ligne ou alerte « Dépenses hors enveloppes / non budgétées » en DT sur l'accueil et les analyses.
+   */
   export function getNonBudgetedDepenses(userId: number, mois: string): number {
     const budget = getMonthlyBudget(userId, mois);
     if (!budget) return 0;
@@ -1394,10 +1583,19 @@ export function countActiveAdmins(): number {
     return result?.total ?? 0;
   }
 
-  // ------------------------------------------------------------
-  // canDecreaseBudget : Règle Anti-triche
-  // Interdit de baisser le budget d'une catégorie sous le montant déjà dépensé
-  // ------------------------------------------------------------
+  /**
+   * MISSION DE LA FONCTION : canDecreaseBudget
+   *   Applique la règle anti-triche empêchant de réduire le plafond d'une enveloppe
+   *   en dessous du montant déjà dépensé sur la période en cours.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Protège l'intégrité des calculs d'alertes et de gamification lorsque l'utilisateur
+   *   réajuste son budget en milieu de période.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Bloque la diminution du montant dans `allocation-budget.tsx` et affiche un avertissement
+   *   si le nouveau plafond est inférieur aux dépenses déjà enregistrées.
+   */
   export function canDecreaseBudget(
     userId: number,
     mois: string,
@@ -1422,10 +1620,14 @@ export function countActiveAdmins(): number {
     return nouveauMontant >= dejaDepense;
   }
 
-  // ------------------------------------------------------------
-  // copyPreviousMonthBudget : Recopie le budget du mois précédent
-  // ------------------------------------------------------------
-  /** Ancien nom. Ne sauvegarde plus : renvoie seulement le brouillon. */
+  /**
+   * MISSION DE LA FONCTION : copyPreviousMonthBudget
+   *   Ancien alias de compatibilité pour `brouillonPeriodePrecedente` : prépare le brouillon
+   *   de l'enveloppe du mois précédent sans sauvegarder automatiquement.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Propose les montants de la période précédente à valider par l'utilisateur avant enregistrement.
+   */
   export function copyPreviousMonthBudget(userId: number, moisCourant: string): BrouillonBudget | null {
     return brouillonPeriodePrecedente(userId, `${moisCourant}-01`);
   }
@@ -1434,6 +1636,7 @@ export function countActiveAdmins(): number {
   // SECTION F — GAMIFICATION & POINTS
   // ============================================================
 
+  /** Valeurs par défaut du barème de points et seuils colorés si la table `settings` est vide */
   const POINTS_DEFAUT: PointsSettings = {
     points_per_period: 100,
     points_streak_bonus: 50,
@@ -1446,6 +1649,19 @@ export function countActiveAdmins(): number {
     red_from: 100,
   };
 
+  /**
+   * MISSION DE LA FONCTION : getPointsSettings
+   *   Lit le barème de gamification et les seuils colorés dans la table `settings`
+   *   (avec repli sur `POINTS_DEFAUT` si aucune ligne n'est trouvée).
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Fournit la configuration des points (100 pts/période, +50 bonus de série, seuils 300/1000)
+   *   et les seuils de couleur des jauges (vert <= 79%, orange >= 80%, rouge >= 100%).
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Pilote les badges de niveau (Débutant, Économe, Expert) sur `points.tsx` et la couleur
+   *   des barres de progression budgétaires sur `(tabs)/index.tsx` et `(tabs)/analyses.tsx`.
+   */
   export function getPointsSettings(): PointsSettings {
     try {
       const s = db.getFirstSync<PointsSettings>(
@@ -1467,6 +1683,17 @@ export function countActiveAdmins(): number {
     }
   }
 
+  /**
+   * MISSION DE LA FONCTION : couleurSelonConsommation
+   *   Détermine la couleur sémantique d'une jauge (`'vert'`, `'or'` ou `'corail'`) en comparant
+   *   le pourcentage consommé aux seuils configurés dans `settings`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Centralise la règle visuelle d'alerte budgétaire (vert < 80%, or 80%-99%, corail >= 100%).
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Colore les jauges d'enveloppes et les pastilles d'alerte sur l'écran d'accueil et les analyses.
+   */
   export function couleurSelonConsommation(pourcentage: number): 'vert' | 'or' | 'corail' {
     const s = getPointsSettings();
     if (pourcentage >= s.red_from) return 'corail';
@@ -1474,7 +1701,17 @@ export function countActiveAdmins(): number {
     return 'vert';
   }
 
-    export function updatePointsSettings(
+  /**
+   * MISSION DE LA FONCTION : updatePointsSettings
+   *   Met à jour le barème de points, la longueur de série et les seuils colorés dans `settings`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Permet de reconfigurer les règles de récompense et seuils d'alerte de façon persistante.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Actualise immédiatement les paliers de progression et seuils d'alerte affichés dans `points.tsx`.
+   */
+  export function updatePointsSettings(
       settings: PointsSettings,
       adminUserId?: number
     ): void {
@@ -1506,6 +1743,18 @@ export function countActiveAdmins(): number {
       );
     }
 
+  /**
+   * MISSION DE LA FONCTION : getTotalPoints
+   *   Calcule le cumul total des points de gamification gagnés par un utilisateur
+   *   en additionnant toutes ses entrées dans `points_log`.
+   *
+   * RÔLE DANS L'APPLICATION :
+   *   Fournit le score global servant à déterminer le rang/badge de l'utilisateur
+   *   (Débutant, Économe, Expert).
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   *   Le compteur total de points et la barre vers le niveau suivant sur `points.tsx` et le profil.
+   */
     export function getTotalPoints(userId: number): number {
       const result = db.getFirstSync<{ total: number }>(
         `SELECT COALESCE(SUM(points), 0) as total FROM points_log WHERE user_id = ?`,
@@ -1517,6 +1766,10 @@ export function countActiveAdmins(): number {
     // ------------------------------------------------------------
     // evaluerMoisPrecedent : Évaluation automatique au lancement de l'application
     // ------------------------------------------------------------
+    /**
+     * Calcule la somme totale des achats et dépenses enregistrés par `userId`
+     * entre `debut` et `fin` inclus (format ISO `YYYY-MM-DD`).
+     */
     function depenseEntre(userId: number, debut: string, fin: string): number {
       const row = db.getFirstSync<{ total: number }>(
         `SELECT COALESCE(SUM(prix_total), 0) as total
@@ -1528,9 +1781,19 @@ export function countActiveAdmins(): number {
     }
 
     /**
-     * Une période terminée est notée une seule fois.
-     * Réussite = dépenses <= total. 100 points, puis +50 si les N dernières
-     * périodes (réglage, 3 par défaut) sont toutes réussies.
+     * MISSION DE LA FONCTION : evaluerMoisPrecedent
+     *   Évalue automatiquement toutes les périodes budgétaires terminées (`end_date < aujourd'hui`)
+     *   qui n'ont pas encore été notées (`is_evaluated = 0`), une seule et unique fois chacune.
+     *   Réussite = dépenses <= total : attribue `points_per_period` (100 pts par défaut) et ajoute
+     *   `points_streak_bonus` (+50 pts) si les `streak_length` dernières périodes (3 par défaut)
+     *   sont toutes réussies, puis journalise le gain dans `points_log`.
+     *
+     * RÔLE DANS L'APPLICATION :
+     *   Moteur d'attribution automatique des récompenses exécuté au démarrage ou au retour sur l'accueil.
+     *
+     * CE QUI EST AFFICHÉ À L'ÉCRAN :
+     *   Permet d'afficher l'écran ou message de félicitations (`felicitations.tsx`), de créditer
+     *   le nouveau total dans `points.tsx` et d'ajouter la ligne d'historique correspondante.
      */
     export function evaluerMoisPrecedent(
       userId: number,
@@ -1599,6 +1862,18 @@ export function countActiveAdmins(): number {
     // ------------------------------------------------------------
     // Gestion des alertes 80% et 100% (jamais répétées dans le même mois)
     // ------------------------------------------------------------
+    /**
+     * MISSION DE LA FONCTION : hasAlerteBeenShown
+     *   Vérifie dans `alert_log` si une alerte pour une catégorie et un seuil précis (`80` ou `100`)
+     *   a déjà été déclenchée sur le budget actif de l'utilisateur.
+     *
+     * RÔLE DANS L'APPLICATION :
+     *   Garantit l'anti-répétition : évite d'envoyer plusieurs fois la même notification ou modale
+     *   d'alerte à chaque nouvel achat dans la même période.
+     *
+     * CE QUI EST AFFICHÉ À L'ÉCRAN :
+     *   Conditionne l'ouverture de la bannière/notification d'alerte à 80% ou 100% après une saisie.
+     */
     export function hasAlerteBeenShown(
       userId: number,
       mois: string,
@@ -1615,6 +1890,17 @@ export function countActiveAdmins(): number {
       return r != null;
     }
 
+    /**
+     * MISSION DE LA FONCTION : logAlerte
+     *   Enregistre dans `alert_log` qu'une alerte de seuil (`80` ou `100`) vient d'être affichée
+     *   pour une catégorie et un budget donnés.
+     *
+     * RÔLE DANS L'APPLICATION :
+     *   Marque l'alerte comme déjà notifiée pour cette période (`INSERT OR IGNORE`).
+     *
+     * CE QUI EST AFFICHÉ À L'ÉCRAN :
+     *   Empêche le ré-affichage intrusif de l'alerte déjà consultée dans `notifications.tsx`.
+     */
     export function logAlerte(
       userId: number,
       mois: string,
@@ -1632,10 +1918,23 @@ export function countActiveAdmins(): number {
 
 
 
-// ------------------------------------------------------------
-// addUserCustomCategory : Permet à un utilisateur de créer sa propre catégorie
-//                         avec le type 'product' ou 'expense'
-// ------------------------------------------------------------
+// ============================================================
+// SECTION G — PRÉFÉRENCES UTILISATEUR, CATÉGORIES PERSONNALISÉES & STATISTIQUES
+// ============================================================
+
+/**
+ * MISSION DE LA FONCTION : addUserCustomCategory
+ *   Permet à un utilisateur de créer sa propre catégorie personnalisée dans `category`
+ *   (avec le type `'product'` ou `'expense'`, une icône et un thème) et l'active aussitôt
+ *   dans `user_category`.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Étend le catalogue de base selon les besoins spécifiques du foyer.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Ajoute immédiatement la nouvelle tuile dans `gerer-categories.tsx` et dans les formulaires
+ *   de création d'achat ou de dépense.
+ */
 export function addUserCustomCategory(
   userId: number,
   nom: string,
@@ -1658,6 +1957,16 @@ export function addUserCustomCategory(
   return newCatId;
 }
 
+/**
+ * MISSION DE LA FONCTION : updateBudget
+ *   Met à jour le budget mensuel de référence (`budget_mensuel`) enregistré sur la fiche `user`.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Persiste le montant indicatif saisi dans le profil ou lors de l'onboarding.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Actualise le montant mensuel de référence affiché dans les paramètres du profil.
+ */
 export function updateBudget(utilisateurId: number, budget: number): void {
   db.runSync(
     `UPDATE user SET budget_mensuel = ? WHERE id = ? `,
@@ -1665,6 +1974,19 @@ export function updateBudget(utilisateurId: number, budget: number): void {
   );
 }
 
+/**
+ * MISSION DE LA FONCTION : updateLangue
+ *   Enregistre la préférence de langue (`'fr'`, `'ar'` ou `'en'`) de l'utilisateur dans `user.langue`.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Importée et appelée directement par `src/utils/i18n.ts` lors d'un changement de langue,
+ *   permettant de conserver le choix linguistique (y compris l'orientation RTL en arabe)
+ *   entre deux redémarrages de l'application.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Maintient l'ensemble des libellés traduits et la mise en page RTL/LTR dans `(tabs)/reglages.tsx`
+ *   et sur tous les écrans au redémarrage suivant.
+ */
 export function updateLangue(utilisateurId: number, langue: string): void {
   db.runSync(
     `UPDATE user SET langue = ? WHERE id = ? `,
@@ -1672,6 +1994,17 @@ export function updateLangue(utilisateurId: number, langue: string): void {
   );
 }
 
+/**
+ * MISSION DE LA FONCTION : getDepensesParCategorie
+ *   Agrège les dépenses totales d'un utilisateur par catégorie pour un mois `'YYYY-MM'` donné,
+ *   triées de la plus coûteuse à la plus faible.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Fournit la répartition synthétique des dépenses mensuelles par poste budgétaire.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente le camembert / graphique de répartition et la liste classée sur `(tabs)/analyses.tsx`.
+ */
 export function getDepensesParCategorie(
   utilisateurId: number,
   mois: string
@@ -1692,14 +2025,30 @@ export function getDepensesParCategorie(
   );
 }
 
+/** Élément du classement des articles les plus coûteux pour un utilisateur */
 export type TopProduitDepense = {
   produit_id: number;
+  /** Nom de l'article affiché sur la carte de classement */
   produit_nom: string;
+  /** Somme totale dépensée pour cet article en Dinars Tunisiens (DT) */
   total_depense: number;
+  /** Prix unitaire le plus élevé/récent relevé pour cet article */
   dernier_prix_unitaire: number;
+  /** Unité de mesure du produit (kg, L, pièce, etc.) */
   unite: string;
 };
 
+/**
+ * MISSION DE LA FONCTION : getTopProduitsParDepense
+ *   Classe les produits les plus achetés en valeur (somme totale dépensée en DT),
+ *   soit sur un mois précis `'YYYY-MM'`, soit sur tout l'historique de l'utilisateur.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Identifie les articles qui pèsent le plus lourd dans le budget d'achats.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente le podium/classement « Top produits » dans `(tabs)/analyses.tsx` et `(tabs)/produits.tsx`.
+ */
 export function getTopProduitsParDepense(
   utilisateurId: number,
   mois?: string,
@@ -1743,28 +2092,47 @@ export function getTopProduitsParDepense(
 // Calculs en millimes entiers pour une précision comptable absolue
 // ============================================================
 
+/** Indicateurs analytiques complets d'une catégorie sur une période donnée */
 export type CategoriePeriodeStat = {
   categorie_id: number;
   /** Libellé traduit de la catégorie de rattachement */
   categorie_nom: string;
   /** Icône vectorielle de la catégorie associée */
   categorie_icone: string;
+  /** Nature du poste : achats d'articles ('product') ou dépenses directes ('expense') */
   type: 'product' | 'expense';
+  /** Montant total dépensé exprimé en millimes entiers (évite les erreurs d'arrondi flottant) */
   total_millimes: number;
+  /** Montant total dépensé converti en Dinars Tunisiens (DT) */
   total_dt: number;
+  /** Poids de cette catégorie dans le total des dépenses de la période (en %) */
   part_pourcentage: number;
   /** Montant financier alloué à cette enveloppe budgétaire en DT */
   montant_alloue: number;
   /** Taux de consommation réel de l'enveloppe (dépensé / alloué) en % */
   pourcentage_consomme: number;
+  /** Total dépensé dans la même catégorie sur la période précédente de comparaison (en DT) */
   depense_precedente_dt: number;
+  /** Variation absolue en DT par rapport à la période précédente (`courant - précédent`) */
   ecart_dt: number;
+  /** Variation relative en % par rapport à la période précédente (`null` si la précédente valait 0) */
   ecart_pct: number | null; // null si période précédente était à 0
+  /** Vrai si aucune dépense n'existait dans cette catégorie lors de la période précédente */
   est_nouveau: boolean;
 };
 
 /**
- * Calcule le total dépensé sur une période (en millimes entiers et DT).
+ * MISSION DE LA FONCTION : getTotalPeriode
+ *   Calcule la somme exacte des achats et dépenses (`achats`) sur une plage de dates libre
+ *   `[startDate, endDate]`, convertie en millimes entiers côté SQLite puis divisée par 1000 en DT.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Garantit une précision comptable sans erreur d'arrondi binaire (`0.1 + 0.2`) pour toutes
+ *   les synthèses financières par période personnalisée.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Fournit le grand total en DT (ex: « 842,500 DT ») et le total comparatif précédent
+ *   en haut de l'écran `(tabs)/analyses.tsx`.
  */
 export function getTotalPeriode(
   userId: number,
@@ -1787,8 +2155,19 @@ export function getTotalPeriode(
 }
 
 /**
- * Retourne le détail de toutes les catégories dépensées pour une période donnée,
- * avec la part du total, la comparaison avec la période précédente, et l'enveloppe budgétaire.
+ * MISSION DE LA FONCTION : getAnalysesParCategoriePeriode
+ *   Produit le tableau analytique complet de la période `[startDate, endDate]` comparée à la
+ *   période précédente `[prevStartDate, prevEndDate]` : détail par catégorie (en millimes et DT),
+ *   part du total en %, comparaison et écart %/DT, taux de consommation des enveloppes du `budgetId`,
+ *   total non budgétisé et sous-totaux Produits vs Dépenses directes.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Moteur statistique central de la vue d'analyses avancées : calcule en une passe tous les
+ *   indicateurs comparatifs nécessaires à la prise de décision budgétaire.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente les graphiques de répartition, les badges de tendance (+/- % vs période précédente),
+ *   la séparation Produits / Dépenses et les alertes de dépenses hors enveloppes dans `(tabs)/analyses.tsx`.
  */
 export function getAnalysesParCategoriePeriode(
   userId: number,
@@ -1923,18 +2302,32 @@ export function getAnalysesParCategoriePeriode(
   };
 }
 
+/** Ligne synthétique d'une dépense unitaire importante pour le palmarès d'une période */
 export type DepenseIndividuelle = {
   id: number;
+  /** Libellé ou nom de l'article acheté */
   titre: string;
+  /** Nom du magasin associé ou 'Non précisé' */
   magasin: string;
   /** Date calendaire de l'achat au format ISO YYYY-MM-DD */
   date_achat: string;
+  /** Montant total payé sur ce ticket en Dinars Tunisiens (DT) */
   montant_dt: number;
+  /** Icône Ionicons de la catégorie associée */
   icone: string;
 };
 
 /**
- * Plus grosses dépenses individuelles par montant décroissant.
+ * MISSION DE LA FONCTION : getTopDepensesIndividuellesPeriode
+ *   Extrait les `limit` plus grosses dépenses unitaires (achats de produits ou dépenses directes)
+ *   enregistrées entre `startDate` et `endDate`, triées par montant décroissant.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Met en lumière les tickets ponctuels qui ont le plus impacté le budget sur la période choisie.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente la section « Plus grosses dépenses » (avec icône, magasin, date et montant en DT)
+ *   dans l'onglet `(tabs)/analyses.tsx`.
  */
 export function getTopDepensesIndividuellesPeriode(
   userId: number,
@@ -1964,17 +2357,33 @@ export function getTopDepensesIndividuellesPeriode(
   );
 }
 
+/** Synthèse de consommation d'un produit du catalogue sur une période donnée */
 export type ProduitDepensePeriode = {
   produit_id: number;
+  /** Nom de l'article dans le catalogue */
   produit_nom: string;
+  /** Chemin/nom du fichier photo du produit (optionnel) */
   photo_uri?: string;
+  /** Somme totale dépensée pour ce produit sur la période en DT */
   total_dt: number;
+  /** Volume ou nombre d'unités cumulées achetées sur la période */
   quantite_totale: number;
+  /** Unité de mesure du produit (kg, L, pièce, etc.) */
   unite: string;
 };
 
 /**
- * Produits classés par somme dépensée sur la période.
+ * MISSION DE LA FONCTION : getTopProduitsPeriode
+ *   Agrège les achats par produit sur `[startDate, endDate]` et renvoie les `limit` articles
+ *   les plus coûteux avec leur quantité totale cumulée et leur miniature photo.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Permet de repérer rapidement quels articles récurrents représentent les plus gros postes
+ *   d'achats sur la période sélectionnée.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente les cartes « Top articles de la période » avec photo, quantité et total en DT
+ *   dans `(tabs)/analyses.tsx`.
  */
 export function getTopProduitsPeriode(
   userId: number,
@@ -2002,16 +2411,29 @@ export function getTopProduitsPeriode(
   );
 }
 
+/** Point chronologique de la courbe d'évolution du prix unitaire d'un produit */
 export type PointPrixProduit = {
+  /** Date ISO complète de l'achat (`YYYY-MM-DD`) */
   date: string;
+  /** Libellé court mois-jour (`MM-DD`) affiché sur l'axe horizontal du graphique */
   label: string;
   /** Prix calculé par unité de mesure (prix_total / quantite) */
   prix_unitaire: number;
+  /** Enseigne ou magasin où ce prix a été relevé */
   magasin: string;
 };
 
 /**
- * Courbe d'évolution du prix d'un produit (historique complet des achats).
+ * MISSION DE LA FONCTION : getEvolutionPrixProduit
+ *   Retrace l'historique chronologique complet des prix unitaires payés pour un produit donné
+ *   (`produitId`), du plus ancien au plus récent, avec le magasin correspondant.
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Permet à l'utilisateur de suivre l'inflation ou les promotions d'un produit selon les enseignes.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente le graphique linéaire d'évolution des prix et les relevés par magasin sur la fiche
+ *   `produit/[id].tsx`, `produit/historique.tsx` et `comparer-prix.tsx`.
  */
 export function getEvolutionPrixProduit(
   produitId: number,

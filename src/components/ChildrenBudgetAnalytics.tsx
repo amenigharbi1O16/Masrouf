@@ -2,52 +2,116 @@
  * FICHIER : src/components/ChildrenBudgetAnalytics.tsx
  * COMPOSANT : Suivi Analytique & Comparaison Historique Multi-Mois du Budget des Enfants
  *
- * MISSION DU COMPOSANT :
+ * MISSION DU FICHIER / DU COMPOSANT :
  * Fournir au parent un tableau de bord analytique rigoureux pour chaque enfant :
  * 1. Progression budgétaire du mois en cours : Montant alloué, Montant consommé, Reste disponible, % consommé.
- * 2. Comparaison historique multi-mois (sur les 4 derniers mois) avec graphiques à barres comparatifs réactifs.
+ * 2. Comparaison historique multi-mois (sur les 6 derniers mois) avec graphiques à barres comparatifs réactifs (`PillBarChart`).
  * 3. Respect absolu de la vie privée : Zéro détail des achats ou des dépenses personnels des enfants (aucun libellé ni produit).
  * 4. Synchronisation automatique en temps réel à partir des données réelles SQLite (budgets, allocations, dépenses, achats).
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Permet à l'espace Parent de suivre facilement le niveau d'utilisation de l'argent de poche de chaque
+ * enfant du foyer et d'observer son évolution sur 6 mois sans jamais rompre la confidentialité des achats
+ * personnels de l'enfant.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * - Si aucun enfant n'est rattaché : une carte vide centrée avec icône grise `people-outline` et message FR/AR.
+ * - Section 1 (« Progression du budget alloué aux enfants ») : titre de section, notice verte de
+ *   confidentialité avec cadenas (`🔒`), et une liste de cartes blanches par enfant (fond `#FFF5F5` et
+ *   bordure corail si `pct > 100 %`). Chaque carte affiche l'avatar circulaire (`person`), le nom et
+ *   l'e-mail, un badge de pourcentage (rouge corail + mention « Dépassement » / « تجاوز » au-delà de 100 %),
+ *   une barre de progression colorée (menthe < 80 %, doré 80-100 %, corail > 100 %) et 3 colonnes chiffrées
+ *   en DT (`Alloué`, `Consommé`, `Restant`).
+ * - Section 2 (« Comparaison historique de consommation entre les mois ») : si plusieurs enfants existent,
+ *   des pilules/onglets cliquables pour sélectionner l'enfant (onglet actif en vert forêt et texte blanc),
+ *   suivies du graphique comparatif `PillBarChart` sur 6 mois en DT (`د.ت` en arabe).
+ * - Support complet du sens RTL (`isRTL`) pour l'arabe (inversion des lignes et alignement à droite).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes d'état vide (`people-outline`) et d'avatar (`person`).
+ * - `react` (`useMemo`, `useState`, `useEffect`) : mémoïsation des calculs analytiques et sélection d'enfant.
+ * - `react-native` (`StyleSheet`, `Text`, `TouchableOpacity`, `View`) : structure, cartes, textes et onglets tactiles.
+ * - `@/components/ui` (`PillBarChart`, `SectionTitle`, `formatShortAmount`) : titres de sections et histogramme comparatif.
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs sémantiques et arrondis de cartes.
+ * - `@/state/types` (`DB`, `User`) : typage des données locales et des comptes enfants.
+ * - `@/utils/analyticsHistory` (`getChildMonthlyHistory`) : agrégation sur 6 mois pour `PillBarChart`.
+ * - `@/utils/format` (`formatTND`, `monthShort`, `monthShortLocale`) : formatage en DT et libellés de mois.
+ * - `@/utils/i18n` (`useTranslation`) : langue courante (`fr`/`en`/`ar`), traductions et direction RTL.
  */
 
+// Affiche à l'écran les icônes Ionicons : `people-outline` dans l'état vide et `person` dans l'avatar de chaque carte enfant.
 import { Ionicons } from '@expo/vector-icons';
+// Fournit React, `useMemo` (mémorisation des calculs mensuels et historiques) et `useState` (enfant et mois sélectionnés).
 import React, { useMemo, useState } from 'react';
+// Composants natifs affichés à l'écran : cartes/conteneurs (`View`), libellés/montants (`Text`), pilules de sélection (`TouchableOpacity`) et styles (`StyleSheet`).
 import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+// Composants UI partagés : `SectionTitle` affiche les titres des deux sections et `PillBarChart` affiche l'histogramme comparatif 6 mois (`formatShortAmount` importé du même module UI).
 import { formatShortAmount, PillBarChart, SectionTitle } from '@/components/ui';
+// Palette officielle et rayons d'arrondi utilisés pour colorer les cartes, badges, onglets et barres de progression (`mint`, `gold`, `coral`, `forest`).
 import { colors, radius } from '@/constants/theme';
+// Types TypeScript décrivant la base locale SQLite (`DB`) et le profil d'un compte enfant (`User`).
 import type { DB, User } from '@/state/types';
+// Aide à calculer la série historique sur 6 mois formatée pour le composant `PillBarChart` d'un enfant donné.
 import { getChildMonthlyHistory } from '@/utils/analyticsHistory';
+// Aide à formater les montants en Dinars Tunisiens dans les 3 colonnes (`formatTND`) et à générer les noms courts de mois (`monthShort`, `monthShortLocale`).
 import { formatTND, monthShort, monthShortLocale } from '@/utils/format';
+// Hook d'internationalisation fournissant `isRTL` (inversion visuelle arabe) et `langue` (`fr`, `en`, `ar`) pour localiser tous les textes et graphiques.
 import { useTranslation } from '@/utils/i18n';
 
+/**
+ * Élément mensuel synthétique calculé pour le graphique analytique d'un enfant.
+ */
 interface MonthData {
+  /** Clé du mois au format `AAAA-MM` */
   monthKey: string;
+  /** Libellé localisé complet (ex. « nov. 2025 ») */
   monthLabel: string;
+  /** Montant total alloué sur ce mois */
   allocated: number;
+  /** Montant total consommé (dépenses + achats, sans détail d'articles) */
   spent: number;
+  /** Montant restant disponible (>= 0) */
   remaining: number;
+  /** Pourcentage de consommation arrondi (`spent / allocated * 100`) */
   pct: number;
 }
 
+/**
+ * Propriétés du widget `ChildrenBudgetAnalytics` destiné au profil Parent.
+ */
 interface ChildrenBudgetAnalyticsProps {
+  /** Liste des comptes enfants rattachés au Parent */
   childrenList: User[];
+  /** État complet de la base locale (budgets, allocations, achats, dépenses) */
   db: DB;
+  /** Mois cible optionnel au format `AAAA-MM` (par défaut le mois civil courant) */
   currentMonthKey?: string;
 }
 
+/**
+ * MISSION DU COMPOSANT : ChildrenBudgetAnalytics
+ *   Affiche pour le Parent l'avancement budgétaire mensuel de chacun de ses enfants ainsi
+ *   qu'un histogramme comparatif `PillBarChart` sur 6 mois pour l'enfant sélectionné.
+ *
+ * RÈGLE DE CONFIDENTIALITÉ :
+ *   Calcule uniquement les totaux agrégés (alloué, dépensé, restant, %) sans jamais exposer
+ *   le détail des articles achetés ni des notes de dépenses personnelles de l'enfant.
+ */
 export function ChildrenBudgetAnalytics({
   childrenList,
   db,
   currentMonthKey: propMonthKey,
 }: ChildrenBudgetAnalyticsProps) {
+  // Extraction de la langue active (`fr`/`en`/`ar`) et du sens d'écriture (`isRTL`) pour adapter textes, dates et dispositions
   const { t, isRTL, langue } = useTranslation();
 
+  // Détermination du mois cible `AAAA-MM` (prop fournie ou mois civil courant)
   const now = new Date();
   const currentMonthKey =
     propMonthKey ||
     `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-  // Génération des 6 derniers mois civils pour l'historique comparatif vertical (style Photo 2)
+  // Génération des 6 derniers mois civils (bornes début/fin + libellés localisés) puis inversion en ordre chronologique
   const pastMonths = useMemo(() => {
     const list: {
       key: string;
@@ -79,7 +143,7 @@ export function ChildrenBudgetAnalytics({
         shortLabel = frShort.charAt(0).toUpperCase() + frShort.slice(1);
       }
 
-      // Libellé du mois localisé complet
+      // Libellé du mois localisé complet via `Intl.DateTimeFormat` (avec repli sur `AAAA-MM`)
       let label = `${key}`;
       try {
         const monthFormatter = new Intl.DateTimeFormat(
@@ -97,14 +161,14 @@ export function ChildrenBudgetAnalytics({
     return list.reverse();
   }, [currentMonthKey, langue]);
 
-  // Enfant sélectionné pour la comparaison détaillée
+  // Identifiant de l'enfant sélectionné dans les onglets de comparaison historique
   const [selectedChildId, setSelectedChildId] = useState<string>(
     childrenList[0]?.id || ''
   );
-  // Mois sélectionné pour le détail interactif
+  // Mois sélectionné pour le détail interactif éventuel
   const [selectedMonthKey, setSelectedMonthKey] = useState<string | null>(null);
 
-  // Synchronisation si la liste des enfants change
+  // Synchronisation automatique si la liste des enfants change (ex. ajout/suppression) : resélectionne le premier enfant
   React.useEffect(() => {
     if (childrenList.length > 0 && !childrenList.some((c) => c.id === selectedChildId)) {
       setSelectedChildId(childrenList[0].id);
@@ -112,7 +176,7 @@ export function ChildrenBudgetAnalytics({
     }
   }, [childrenList, selectedChildId]);
 
-  // Progression du mois courant pour chaque enfant
+  // Calcul des indicateurs du mois courant pour chaque enfant (alimentant les cartes et barres de progression)
   const currentMonthProgress = useMemo(() => {
     const startOfMonth = `${currentMonthKey}-01`;
     const curYear = parseInt(currentMonthKey.split('-')[0], 10);
@@ -121,7 +185,7 @@ export function ChildrenBudgetAnalytics({
     const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
     return childrenList.map((ch) => {
-      // 1. Budget alloué
+      // 1. Budget alloué : priorité au budget mensuel explicite, sinon cumul des allocations du mois, sinon `allocatedTotal`
       const chBudget = db.budgets.find(
         (b) => b.userId === ch.id && b.start.slice(0, 7) === currentMonthKey
       );
@@ -137,7 +201,7 @@ export function ChildrenBudgetAnalytics({
       const allocated =
         chBudget?.total || (allocSum > 0 ? allocSum : ch.allocatedTotal || 0);
 
-      // 2. Dépenses et achats réels de l'enfant (somme globale sans détails d'articles)
+      // 2. Dépenses et achats réels de l'enfant (somme globale agrégée sans aucun libellé d'article)
       const chExp = db.expenses
         .filter(
           (e) =>
@@ -155,6 +219,7 @@ export function ChildrenBudgetAnalytics({
         )
         .reduce((s, p) => s + p.price, 0);
 
+      // Total consommé, reste borné à 0 minimum, et pourcentage d'avancement arrondi
       const spent = chExp + chPur;
       const remaining = Math.max(0, allocated - spent);
       const pct = allocated > 0 ? Math.round((spent / allocated) * 100) : 0;
@@ -169,13 +234,13 @@ export function ChildrenBudgetAnalytics({
     });
   }, [childrenList, db.budgets, db.allocations, db.expenses, db.purchases, currentMonthKey]);
 
-  // Données historiques multi-mois pour chaque enfant
+  // Données historiques multi-mois précalculées par identifiant d'enfant sur la fenêtre des 6 mois
   const historicalDataByChild = useMemo(() => {
     const map: Record<string, MonthData[]> = {};
 
     for (const ch of childrenList) {
       map[ch.id] = pastMonths.map((m) => {
-        // Budget mensuel pour ce mois
+        // Budget mensuel pour ce mois (ou somme des allocations de la période)
         const b = db.budgets.find(
           (bg) => bg.userId === ch.id && bg.start.slice(0, 7) === m.key
         );
@@ -190,6 +255,7 @@ export function ChildrenBudgetAnalytics({
           allocated = ch.allocatedTotal || ch.balance || 0;
         }
 
+        // Cumul des dépenses directes et achats sur le mois `m` (strictement agrégé)
         const expTot = db.expenses
           .filter(
             (e) => e.userId === ch.id && e.date >= m.start && e.date <= m.end
@@ -220,10 +286,14 @@ export function ChildrenBudgetAnalytics({
     return map;
   }, [childrenList, pastMonths, db.budgets, db.allocations, db.expenses, db.purchases, currentMonthKey]);
 
+  // État vide affiché à l'écran lorsque le parent n'a aucun compte enfant rattaché :
+  // carte blanche centrée avec icône grise `people-outline` et message FR/AR
   if (childrenList.length === 0) {
     return (
       <View style={styles.emptyCard}>
+        {/* Icône grise illustrant l'absence de membres enfants */}
         <Ionicons name="people-outline" size={32} color={colors.muted} />
+        {/* Message informatif localisé */}
         <Text style={styles.emptyText}>
           {isRTL
             ? 'لا يوجد أبناء مرتبطون بهذا الحساب.'
@@ -233,9 +303,11 @@ export function ChildrenBudgetAnalytics({
     );
   }
 
+  // Enfant actuellement sélectionné pour l'affichage de l'histogramme comparatif (repli sur le 1er enfant)
   const activeChild =
     childrenList.find((c) => c.id === selectedChildId) || childrenList[0];
 
+  // Série mensuelle normalisée via `getChildMonthlyHistory` pour alimenter `PillBarChart`
   const activeHistory = useMemo(() => {
     if (!activeChild) return [];
     return getChildMonthlyHistory(
@@ -248,18 +320,21 @@ export function ChildrenBudgetAnalytics({
 
   return (
     <View style={styles.container}>
-      {/* 1. SECTION : PROGRESSION DU MOIS EN COURS */}
+      {/* 1. SECTION : PROGRESSION DU MOIS EN COURS — Titre + notice de confidentialité verte avec cadenas */}
       <View style={styles.sectionHeader}>
         <SectionTitle>
           {isRTL ? 'متابعة ميزانية الأبناء' : 'Progression du budget alloué aux enfants'}
         </SectionTitle>
+        {/* Notice rappelant qu'aucun détail d'achat personnel de l'enfant n'est exposé au parent */}
         <Text style={styles.privacyNotice}>
           🔒 {isRTL ? 'حماية الخصوصية : تُعرض مؤشرات الاستهلاك الإجمالية فقط دون تفاصيل المشتريات الشخصية' : 'Confidentialité préservée : Seule la progression globale est affichée, sans détails des achats personnels.'}
         </Text>
       </View>
 
+      {/* Liste verticale des cartes individuelles de progression budgétaire (1 carte par enfant) */}
       <View style={styles.cardsList}>
         {currentMonthProgress.map(({ child, allocated, spent, remaining, pct }) => (
+          /* Carte enfant : fond blanc par défaut, passe au rose pâle (#FFF5F5) avec bordure corail en cas de dépassement (> 100 %) */
           <View
             key={child.id}
             style={[
@@ -267,15 +342,18 @@ export function ChildrenBudgetAnalytics({
               pct > 100 && { borderColor: colors.coral, backgroundColor: '#FFF5F5' },
             ]}
           >
+            {/* En-tête de la carte enfant (inversé en arabe RTL) : avatar, nom/email et badge de pourcentage */}
             <View
               style={[
                 styles.childCardHeader,
                 { flexDirection: isRTL ? 'row-reverse' : 'row' },
               ]}
             >
+              {/* Pastille avatar circulaire vert forêt translucide avec icône personne */}
               <View style={styles.avatarBox}>
                 <Ionicons name="person" size={20} color={colors.forest} />
               </View>
+              {/* Identité de l'enfant (nom en gras + e-mail), alignée selon le sens RTL */}
               <View style={{ flex: 1, marginHorizontal: 12 }}>
                 <Text style={[styles.childName, { textAlign: isRTL ? 'right' : 'left' }]}>
                   {child.name}
@@ -284,6 +362,7 @@ export function ChildrenBudgetAnalytics({
                   {child.email}
                 </Text>
               </View>
+              {/* Badge de pourcentage consommé : gris neutre par défaut, fond rouge pâle (#FEE2E2) + mention Dépassement/تجاوز si > 100 % */}
               <View
                 style={[
                   styles.pctBadge,
@@ -296,7 +375,10 @@ export function ChildrenBudgetAnalytics({
               </View>
             </View>
 
-            {/* Barre de jauge de consommation */}
+            {/* Barre de progression horizontale de l'enfant :
+                - Piste grise (`gaugeTrack`)
+                - Remplissage borné visuellement à 100 % (`Math.min(pct, 100)%`)
+                - Couleur dynamique : vert menthe (`colors.mint`) < 80 %, doré (`colors.gold`) entre 80 % et 100 %, rouge corail (`colors.coral`) si > 100 % */}
             <View style={styles.gaugeTrack}>
               <View
                 style={[
@@ -309,19 +391,21 @@ export function ChildrenBudgetAnalytics({
               />
             </View>
 
-            {/* Grille des métriques financières clés */}
+            {/* Grille à 3 colonnes affichant les totaux agrégés en DT (ordre inversé en RTL) */}
             <View
               style={[
                 styles.metricsGrid,
                 { flexDirection: isRTL ? 'row-reverse' : 'row' },
               ]}
             >
+              {/* Colonne 1 : Montant total alloué pour le mois */}
               <View style={styles.metricCol}>
                 <Text style={styles.metricLabel}>
                   {isRTL ? 'المخصص' : 'Alloué'}
                 </Text>
                 <Text style={styles.metricVal}>{formatTND(allocated)}</Text>
               </View>
+              {/* Colonne 2 : Montant total consommé (passe en rouge corail si > 100 %) */}
               <View style={styles.metricCol}>
                 <Text style={styles.metricLabel}>
                   {isRTL ? 'المستهلك' : 'Consommé'}
@@ -335,6 +419,7 @@ export function ChildrenBudgetAnalytics({
                   {formatTND(spent)}
                 </Text>
               </View>
+              {/* Colonne 3 : Reste disponible (passe en rouge corail si épuisé à 0 avec allocation > 0, vert forêt sinon) */}
               <View style={styles.metricCol}>
                 <Text style={styles.metricLabel}>
                   {isRTL ? 'المتبقي' : 'Restant'}
@@ -353,7 +438,7 @@ export function ChildrenBudgetAnalytics({
         ))}
       </View>
 
-      {/* 2. SECTION : HISTORIQUE COMPARATIF MULTI-MOIS */}
+      {/* 2. SECTION : HISTORIQUE COMPARATIF MULTI-MOIS — Titre et sous-titre explicatif */}
       <View style={[styles.sectionHeader, { marginTop: 24 }]}>
         <SectionTitle>
           {isRTL ? 'مقارنة تاريخية لاستهلاك الأبناء عبر الأشهر' : 'Comparaison historique de consommation entre les mois'}
@@ -365,12 +450,13 @@ export function ChildrenBudgetAnalytics({
         </Text>
       </View>
 
-      {/* Sélecteur de l'enfant actif si plusieurs enfants */}
+      {/* Sélecteur par onglets/pilules de l'enfant actif (affiché uniquement si le foyer compte plusieurs enfants) */}
       {childrenList.length > 1 && (
         <View style={styles.childTabs}>
           {childrenList.map((ch) => {
             const isSelected = ch.id === activeChild?.id;
             return (
+              /* Pilule tactile : fond blanc/bordure par défaut, fond vert forêt et texte blanc quand sélectionnée */
               <TouchableOpacity
                 key={ch.id}
                 style={[styles.childTab, isSelected && styles.childTabActive]}
@@ -391,7 +477,8 @@ export function ChildrenBudgetAnalytics({
         </View>
       )}
 
-      {/* GRAPHIQUE COMPARATIF DU BUDGET PAR MOIS (PILL BAR CHART STANDARDISÉ) */}
+      {/* GRAPHIQUE COMPARATIF DU BUDGET PAR MOIS (PILL BAR CHART STANDARDISÉ) :
+          affiche les barres verticales sur 6 mois en DT (ou د.ت en arabe) pour l'enfant actif */}
       <PillBarChart
         title={
           childrenList.length > 1 && activeChild
@@ -424,7 +511,9 @@ export function ChildrenBudgetAnalytics({
   );
 }
 
+// Feuille de styles du tableau de bord analytique des enfants
 const styles = StyleSheet.create({
+  // Conteneur racine des deux sections
   container: {
     marginVertical: 12,
   },
@@ -444,6 +533,7 @@ const styles = StyleSheet.create({
     marginTop: 3,
     lineHeight: 16,
   },
+  // Carte d'état vide (aucun enfant rattaché)
   emptyCard: {
     backgroundColor: colors.white,
     borderRadius: radius.card,
@@ -460,6 +550,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
     textAlign: 'center',
   },
+  // Liste et carte individuelle de progression d'un enfant
   cardsList: {
     gap: 12,
   },
@@ -508,6 +599,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.forest,
   },
+  // Piste et remplissage de la barre de progression budgétaire
   gaugeTrack: {
     height: 8,
     borderRadius: 4,
@@ -519,6 +611,7 @@ const styles = StyleSheet.create({
     height: '100%',
     borderRadius: 4,
   },
+  // Grille 3 colonnes (Alloué / Consommé / Restant)
   metricsGrid: {
     justifyContent: 'space-between',
     marginTop: 6,
@@ -540,6 +633,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.forest,
   },
+  // Pilules de sélection de l'enfant actif pour le graphique comparatif
   childTabs: {
     flexDirection: 'row',
     gap: 8,

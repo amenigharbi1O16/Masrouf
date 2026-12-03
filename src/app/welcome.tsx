@@ -6,25 +6,48 @@
  * MISSION DU FICHIER :
  * Fournir la séquence d'accueil officielle, fluide et pédagogique de Masrouf :
  * 1. PHASE 1 ('welcome') : Écran d'accueil botanique minimaliste et apaisant (fond crème #FBFAF6,
- *    logo vectoriel, vagues organiques, typographie élégante "Welcome to Masrouf" et sélecteur de langue).
+ *    logo vectoriel SVG `MasroufLogo`, soulignement courbé SVG, vagues organiques `BotanicalBackground`,
+ *    typographie élégante "Bienvenue sur / Welcome to / مرحبًا بك في Masrouf" et sélecteur de langue).
  * 2. PHASE 2 ('slides') : Déclenchée au clic sur 'Commencer'. Carrousel pédagogique de 3 slides
  *    présentant les piliers de Masrouf (Finances personnelles, Budgets et Organisation, Gestion familiale & Enfants).
  * 3. PHASE 3 ('select_type') : Choix du type de compte ('Compte Personnel' ou 'Compte Famille / Parent')
- *    orientant vers l'inscription personnalisée (/inscription?type=personal ou /inscription?type=family).
- * 4. ACCÈS DIRECT CONNEXION : Le lien 'Déjà un compte ? Se connecter' redirige immédiatement vers /login.
+ *    orientant vers l'inscription personnalisée (`/inscription?type=personal` ou `/inscription?type=family`).
+ * 4. ACCÈS DIRECT CONNEXION : Le lien 'Déjà un compte ? Se connecter' redirige immédiatement vers `/login`.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Il est la vitrine d'entrée publique pour tout utilisateur non connecté. Il présente la proposition
+ * de valeur de Masrouf en 3 étapes progressives sans quitter la route `/welcome`, adapte immédiatement
+ * l'interface en Français, Arabe (RTL) ou Anglais, et oriente le nouvel inscrit vers le bon rôle
+ * (`user` individuel ou `parent` chef de famille).
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
  * Une navigation par étapes harmonieuse et sans rupture, respectant la charte graphique botanique
- * et le sens de lecture (RTL en Arabe, LTR en Français et Anglais).
+ * et le sens de lecture (RTL en Arabe, LTR en Français et Anglais) :
+ * - En haut (permanent) : bouton retour circulaire blanc semi-transparent (Phases 2 & 3) et sélecteur de langue discret.
+ * - Phase 1 : logo SVG animé en fondu/translation, titre de marque souligné d'une courbe verte SVG, bouton vert 'Commencer' et lien 'Se connecter'.
+ * - Phase 2 : indicateur d'étape (`01 / 03`), bouton 'Passer', carte blanche ombrée avec bordure supérieure colorée, icône ronde pastel, 2 puces cochées et points de progression.
+ * - Phase 3 : deux cartes tactiles détaillant 'Compte Personnel' (vert forêt) et 'Compte Famille' (bleu vedette avec ruban étoilé).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : flèches retour/suivant adaptées RTL, icônes des 3 slides, coches de validation, étoile du ruban famille et icônes de profils.
+ * - `expo-router` (`useRouter`) : redirection vers `/login` ou navigation vers `/inscription` avec le paramètre `type`.
+ * - `react` (`useEffect`, `useRef`, `useState`) : gestion de la phase active, de l'index du slide et de la séquence d'animation d'entrée.
+ * - `react-native` (`Animated`, `ScrollView`, `StyleSheet`, `Text`, `TouchableOpacity`, `useWindowDimensions`, `View`) : animations natives, défilement adaptatif et mise en page responsive.
+ * - `react-native-safe-area-context` (`useSafeAreaInsets`) : respect des zones sûres haut/bas (encoche et barre système).
+ * - `expo-status-bar` (`StatusBar`) : icônes sombres (`dark`) lisibles sur le fond crème `#FBFAF6`.
+ * - `react-native-svg` (`Svg`, `Path`) : dessin du trait de soulignement courbé vert clair sous le nom « Masrouf ».
+ * - `BotanicalBackground`, `LanguageSelector`, `MasroufLogo` : décor organique de fond, sélecteur trilingue discret et logo vectoriel officiel.
+ * - `Body`, `Button`, `Eyebrow`, `SectionTitle` : typographie normalisée et boutons principaux vert forêt.
+ * - `colors`, `radius`, `useTranslation` : palette Masrouf et traductions dynamiques FR/AR/EN + RTL.
  */
 
-// Importation des icônes vectorielles Ionicons
+// Icônes vectorielles Ionicons : affichent les flèches retour/avance (inversées en RTL), les icônes thématiques des 3 slides, les coches vertes/bleues, l'étoile du ruban et les pictogrammes des cartes compte
 import { Ionicons } from '@expo/vector-icons';
-// Importation du hook de navigation impérative Expo Router
+// Hook Expo Router : aide à naviguer vers `/inscription?type=...` après choix du profil ou à remplacer l'écran par `/login`
 import { useRouter } from 'expo-router';
-// Importation de React et des hooks d'état et d'animation
+// React core + hooks : `useState` gère la phase et le slide courant, `useRef` conserve les valeurs animées, `useEffect` lance l'animation d'entrée au montage
 import React, { useEffect, useRef, useState } from 'react';
-// Importation des composants graphiques et tactiles React Native
+// Composants React Native : `Animated` anime l'apparition fluide du logo/texte/CTA, `ScrollView` rend les phases 2 et 3 défilables, `useWindowDimensions` adapte les tailles sur petits écrans (`isCompact`)
 import {
   Animated,
   ScrollView,
@@ -34,26 +57,26 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-// Gestion sécurisée des zones matérielles (barre d'état, encoche)
+// Marges de sécurité matérielles : évite que la barre supérieure et les boutons du bas chevauchent l'encoche ou la barre de navigation système
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-// Contrôle de la barre d'état
+// Barre de statut Expo : affiche l'heure et les icônes système en foncé (`style="dark"`) sur l'arrière-plan crème `#FBFAF6`
 import { StatusBar } from 'expo-status-bar';
-// Outil de dessin vectoriel SVG pour le soulignement courbé
+// Dessin vectoriel SVG : trace à l'écran la courbe décorative vert clair (`colors.lightGreen`) juste sous le titre « Masrouf » / « مصروف »
 import Svg, { Path } from 'react-native-svg';
-// Arrière-plan botanique avec vagues et filigranes organiques
+// Arrière-plan botanique : dessine les vagues organiques et filigranes végétaux derrière les 3 phases d'accueil
 import { BotanicalBackground } from '@/components/BotanicalBackground';
-// Sélecteur de langue trilingue universel
+// Sélecteur de langue : affiche en haut à droite/gauche une pilule discrète permettant de basculer entre AR (RTL), FR et EN
 import { LanguageSelector } from '@/components/LanguageSelector';
-// Logo officiel Masrouf vectoriel
+// Logo officiel Masrouf (SVG) : affiche l'emblème vert botanique dimensionné dynamiquement (`logoSize`) au centre de la Phase 1
 import { MasroufLogo } from '@/components/MasroufLogo';
-// Composants atomiques d'interface utilisateur
+// Composants UI atomiques : `Button` affiche les boutons pleins vert forêt, `Eyebrow`/`SectionTitle`/`Body` structurent les titres de la Phase 3
 import { Body, Button, Eyebrow, SectionTitle } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, menthe, blanc)
+// Thème visuel Masrouf : fournit les couleurs officielles (`forest`, `mint`, `lightGreen`, `deepGreen`, `white`, `gray`) et rayons d'arrondi
 import { colors, radius } from '@/constants/theme';
-// Hook de traduction multilingue et sens de lecture
+// Hook d'internationalisation : traduit tous les libellés (`t`), fournit la langue active (`langue`) et pilote l'inversion RTL (`isRTL`)
 import { useTranslation } from '@/utils/i18n';
 
-// Définition des 3 phases du parcours d'accueil
+// Définition des 3 étapes séquentielles du parcours d'accueil sur la même route `/welcome`
 type Phase = 'welcome' | 'slides' | 'select_type';
 
 /**
@@ -66,37 +89,38 @@ type Phase = 'welcome' | 'slides' | 'select_type';
  * L'écran botanique avec animations douces, puis le carrousel explicatif, puis les cartes de choix de compte.
  */
 export default function WelcomeScreen() {
-  // Hook de navigation Expo Router
+  // Hook de navigation Expo Router utilisé pour basculer vers `/inscription` ou `/login`
   const router = useRouter();
-  // Données de langue, direction RTL et fonction de traduction
+  // Traduction (`t`), direction d'affichage (`isRTL`) et code langue actif (`langue` : 'fr' | 'ar' | 'en')
   const { t, isRTL, langue } = useTranslation();
-  // Marges matérielles de l'appareil
+  // Marges matérielles haut/bas de l'appareil (encoche et barre de gestes)
   const insets = useSafeAreaInsets();
-  // Dimensions dynamiques de l'écran pour adaptation responsive
+  // Dimensions dynamiques de la fenêtre pour adapter la taille du logo, du titre et du soulignement SVG
   const { width, height } = useWindowDimensions();
 
-  // Détection des écrans compacts pour ajuster les proportions
+  // Détection des smartphones compacts (< 700px de haut ou < 360px de large) pour réduire légèrement le logo et le titre
   const isCompact = height < 700 || width < 360;
 
-  // Phase courante dans le parcours : 'welcome', 'slides' ou 'select_type'
+  // Phase affichée à l'écran : 'welcome' (Phase 1), 'slides' (Phase 2) ou 'select_type' (Phase 3)
   const [phase, setPhase] = useState<Phase>('welcome');
-  // Numéro du slide actif dans la phase 'slides' (0, 1 ou 2)
+  // Index du slide actuellement visible dans la Phase 2 (0 = Suivi dépenses, 1 = Budgets, 2 = Famille)
   const [activeSlide, setActiveSlide] = useState<number>(0);
 
-  // Références d'animation pour le logo (opacité et déplacement vertical)
+  // Valeurs animées du logo SVG (apparition de 0 à 1 et montée de +18px vers 0px)
   const logoOpacity = useRef(new Animated.Value(0)).current;
   const logoTranslateY = useRef(new Animated.Value(18)).current;
 
-  // Références d'animation pour la typographie (opacité et déplacement vertical)
+  // Valeurs animées du bloc titre + soulignement SVG (apparition de 0 à 1 et montée de +14px vers 0px)
   const textOpacity = useRef(new Animated.Value(0)).current;
   const textTranslateY = useRef(new Animated.Value(14)).current;
 
-  // Référence d'animation pour les boutons d'action
+  // Valeur animée des boutons d'action en bas de la Phase 1 (apparition douce en fondu)
   const ctaOpacity = useRef(new Animated.Value(0)).current;
 
-  // Animation d'entrée douce de l'écran d'accueil botanique
+  // Effet déclenché une seule fois au montage : orchestre l'entrée en 2 temps de la Phase 1 (logo d'abord sur 550ms, puis textes et boutons sur 400ms)
   useEffect(() => {
     Animated.sequence([
+      // Temps 1 : le logo SVG Masrouf apparaît en fondu tout en glissant doucement vers le haut
       Animated.parallel([
         Animated.timing(logoOpacity, {
           toValue: 1,
@@ -109,6 +133,7 @@ export default function WelcomeScreen() {
           useNativeDriver: true,
         }),
       ]),
+      // Temps 2 : le texte d'accueil, le soulignement SVG et les boutons du bas apparaissent simultanément
       Animated.parallel([
         Animated.timing(textOpacity, {
           toValue: 1,
@@ -129,7 +154,7 @@ export default function WelcomeScreen() {
     ]).start();
   }, []);
 
-  // Configuration des 3 slides d'introduction
+  // Données des 3 diapositives pédagogiques de la Phase 2 : chaque slide possède sa couleur d'accent, son cercle pastel, son titre/description traduits et 2 points clés bilingues/trilingues
   const slides = [
     {
       icon: 'wallet-outline' as const,
@@ -160,7 +185,11 @@ export default function WelcomeScreen() {
     },
   ];
 
-  // Gestion du passage au slide suivant ou à la sélection de compte
+  /**
+   * MISSION DE LA FONCTION : handleNextSlide
+   * RÔLE : Avance d'un slide dans le carrousel de la Phase 2, ou passe à la Phase 3 (`select_type`) après le 3e slide.
+   * CE QU'ELLE MET À JOUR À L'ÉCRAN : Actualise la carte affichée et les points de progression, puis révèle les 2 cartes de choix de compte.
+   */
   const handleNextSlide = () => {
     if (activeSlide < slides.length - 1) {
       setActiveSlide(activeSlide + 1);
@@ -169,12 +198,20 @@ export default function WelcomeScreen() {
     }
   };
 
-  // Passer directement les slides pour aller au choix du compte
+  /**
+   * MISSION DE LA FONCTION : handleSkip
+   * RÔLE : Permet de sauter les diapositives restantes au clic sur « Passer ».
+   * CE QU'ELLE MET À L'ÉCRAN : Bascule immédiatement vers la Phase 3 (`select_type`).
+   */
   const handleSkip = () => {
     setPhase('select_type');
   };
 
-  // Sélection du type de compte et redirection vers le formulaire d'inscription
+  /**
+   * MISSION DE LA FONCTION : handleSelectAccount
+   * RÔLE : Ouvre le formulaire d'inscription en pré-sélectionnant le type choisi (`personal` -> Utilisateur individuel ou `family` -> Parent).
+   * CE QU'ELLE DÉCLENCHE : Navigation vers `/inscription?type=...`.
+   */
   const handleSelectAccount = (type: 'personal' | 'family') => {
     router.push({
       pathname: '/inscription',
@@ -182,7 +219,11 @@ export default function WelcomeScreen() {
     } as never);
   };
 
-  // Gestion du retour arrière physique ou bouton
+  /**
+   * MISSION DE LA FONCTION : handleBack
+   * RÔLE : Gère le retour arrière progressif à l'intérieur des 3 phases de `/welcome` via la flèche en haut de l'écran.
+   * CE QU'ELLE MET À L'ÉCRAN : `select_type` revient aux `slides`, `slides` recule d'une diapositive ou revient à l'accueil botanique `welcome`.
+   */
   const handleBack = () => {
     if (phase === 'select_type') {
       setPhase('slides');
@@ -195,7 +236,7 @@ export default function WelcomeScreen() {
     }
   };
 
-  // Libellé de la ligne 1 selon la langue courante
+  // Préfixe d'accueil affiché au-dessus du nom de la marque en Phase 1 selon la langue sélectionnée
   const welcomePrefix =
     langue === 'ar'
       ? 'مرحبًا بك في'
@@ -203,23 +244,25 @@ export default function WelcomeScreen() {
       ? 'Welcome to'
       : 'Bienvenue sur';
 
-  // Libellé de la ligne 2 (nom de la marque)
+  // Nom de la marque affiché en grand et en gras (calligraphie arabe « مصروف » ou latin « Masrouf »)
   const brandName = langue === 'ar' ? 'مصروف' : 'Masrouf';
 
-  // Taille responsive du logo
+  // Dimension responsive du logo SVG Masrouf (76px compact, 104px tablette/grand écran, 88px mobile standard)
   const logoSize = isCompact ? 76 : width > 480 ? 104 : 88;
-  // Largeur responsive du soulignement courbé
+  // Largeur responsive du trait de soulignement courbé SVG (130px sur écran compact, 160px standard)
   const underlineWidth = isCompact ? 130 : 160;
 
   return (
+    // Conteneur racine plein écran sur fond crème chaud (#FBFAF6)
     <View style={styles.rootContainer}>
+      {/* Barre de statut sombre pour contraster sur le fond clair */}
       <StatusBar style="dark" />
 
-      {/* Décoration d'arrière-plan avec vagues organiques botaniques */}
+      {/* Décoration d'arrière-plan avec vagues organiques botaniques dessinées derrière tout le parcours */}
       <BotanicalBackground />
 
       {/* =========================================================================
-          ZONE SUPÉRIEURE : Navigation et Sélecteur de langue
+          ZONE SUPÉRIEURE : Navigation et Sélecteur de langue (commun aux 3 phases)
           ========================================================================= */}
       <View
         style={[
@@ -230,7 +273,7 @@ export default function WelcomeScreen() {
           },
         ]}
       >
-        {/* Bouton retour arrière si on est dans les slides ou le choix de compte */}
+        {/* Bouton retour circulaire blanc semi-transparent affiché uniquement en Phase 2 ('slides') et Phase 3 ('select_type') */}
         {phase !== 'welcome' ? (
           <TouchableOpacity
             style={styles.backButton}
@@ -239,6 +282,7 @@ export default function WelcomeScreen() {
             accessibilityRole="button"
             accessibilityLabel={t('retour_liste')}
           >
+            {/* Flèche orientée vers la gauche en LTR ou vers la droite en arabe RTL */}
             <Ionicons
               name={isRTL ? 'arrow-forward' : 'arrow-back'}
               size={22}
@@ -246,10 +290,11 @@ export default function WelcomeScreen() {
             />
           </TouchableOpacity>
         ) : (
+          // Espaceur de 40px maintenant le sélecteur de langue aligné au bord opposé en Phase 1
           <View style={{ width: 40 }} />
         )}
 
-        {/* Sélecteur de langue discret */}
+        {/* Sélecteur de langue discret permettant de basculer à tout moment entre عربي / FR / EN */}
         <LanguageSelector variant="discreet" />
       </View>
 
@@ -258,8 +303,9 @@ export default function WelcomeScreen() {
           ========================================================================= */}
       {phase === 'welcome' && (
         <View style={styles.welcomeContainer}>
-          {/* ZONE CENTRALE : Logo Masrouf et Typographie d'accueil élégante */}
+          {/* ZONE CENTRALE : Logo vectoriel SVG Masrouf, typographie d'accueil et soulignement courbé SVG */}
           <View style={styles.centerContainer}>
+            {/* Conteneur animé du logo SVG (fondu + remontée verticale) */}
             <Animated.View
               style={[
                 styles.logoWrap,
@@ -269,9 +315,11 @@ export default function WelcomeScreen() {
                 },
               ]}
             >
+              {/* Logo officiel Masrouf rendu en SVG avec variante verte par défaut */}
               <MasroufLogo size={logoSize} variant="default" />
             </Animated.View>
 
+            {/* Conteneur animé de la typographie et du soulignement courbé SVG */}
             <Animated.View
               style={[
                 styles.textWrap,
@@ -281,6 +329,7 @@ export default function WelcomeScreen() {
                 },
               ]}
             >
+              {/* Ligne d'introduction traduite ('Bienvenue sur', 'Welcome to', 'مرحبًا بك في') */}
               <Text
                 style={[
                   styles.welcomePrefixText,
@@ -290,6 +339,7 @@ export default function WelcomeScreen() {
                 {welcomePrefix}
               </Text>
 
+              {/* Titre principal de la marque ('Masrouf' ou 'مصروف') en vert forêt gras */}
               <Text
                 style={[
                   styles.brandTitleText,
@@ -299,6 +349,7 @@ export default function WelcomeScreen() {
                 {brandName}
               </Text>
 
+              {/* Soulignement courbé vectoriel SVG : trace un arc souple vert clair (#4DBB78 / lightGreen) sous le nom Masrouf */}
               <View style={styles.underlineContainer}>
                 <Svg
                   width={underlineWidth}
@@ -306,6 +357,7 @@ export default function WelcomeScreen() {
                   viewBox="0 0 160 12"
                   fill="none"
                 >
+                  {/* Courbe de Bézier cubique aux extrémités arrondies évoquant une feuille / signature calligraphique */}
                   <Path
                     d="M 12 3 C 55 11, 105 11, 148 3"
                     stroke={colors.lightGreen}
@@ -317,7 +369,7 @@ export default function WelcomeScreen() {
             </Animated.View>
           </View>
 
-          {/* ZONE INFÉRIEURE : Bouton Commencer (ouvre les slides) et Connexion directe */}
+          {/* ZONE INFÉRIEURE : Bouton principal Commencer (ouvre la Phase 2) et lien direct Connexion */}
           <Animated.View
             style={[
               styles.bottomBar,
@@ -327,13 +379,13 @@ export default function WelcomeScreen() {
               },
             ]}
           >
-            {/* Bouton principal Commencer -> Déclenche les slides d'introduction */}
+            {/* Bouton vert forêt : déclenche la transition vers le carrousel pédagogique ('slides') */}
             <Button
               label={t('commencer')}
               onPress={() => setPhase('slides')}
             />
 
-            {/* Lien secondaire pour se connecter directement */}
+            {/* Lien secondaire centré permettant aux membres existants d'aller directement sur `/login` */}
             <TouchableOpacity
               style={styles.loginLink}
               onPress={() => router.replace('/login')}
@@ -357,7 +409,7 @@ export default function WelcomeScreen() {
           ]}
           showsVerticalScrollIndicator={false}
         >
-          {/* Barre de navigation d'introduction : Étape et Bouton Passer */}
+          {/* Barre d'en-tête du carrousel : indicateur numérique (01 / 03) et lien 'Passer' vers le choix de compte */}
           <View
             style={[
               styles.slideHeader,
@@ -372,13 +424,14 @@ export default function WelcomeScreen() {
             </TouchableOpacity>
           </View>
 
-          {/* Carte Principale du Slide */}
+          {/* Carte blanche ombrée du slide courant avec liseré coloré de 4px au sommet */}
           <View
             style={[
               styles.slideCard,
               { borderTopColor: slides[activeSlide].color, borderTopWidth: 4 },
             ]}
           >
+            {/* Pastille circulaire pastel de 80px contenant l'icône thématique du slide */}
             <View
               style={[
                 styles.slideIconWrap,
@@ -392,6 +445,7 @@ export default function WelcomeScreen() {
               />
             </View>
 
+            {/* Titre du pilier Masrouf aligné selon le sens de lecture (LTR / RTL) */}
             <Text
               style={[
                 styles.slideTitle,
@@ -401,6 +455,7 @@ export default function WelcomeScreen() {
               {slides[activeSlide].title}
             </Text>
 
+            {/* Paragraphe explicatif du slide courant */}
             <Text
               style={[
                 styles.slideDesc,
@@ -410,8 +465,9 @@ export default function WelcomeScreen() {
               {slides[activeSlide].desc}
             </Text>
 
-            {/* Puces récapitulatives */}
+            {/* Deux puces récapitulatives séparées par une fine bordure grise supérieure */}
             <View style={styles.bulletList}>
+              {/* Puce 1 : icône coche ronde + premier avantage clé */}
               <View
                 style={[
                   styles.bulletItem,
@@ -432,6 +488,7 @@ export default function WelcomeScreen() {
                   {slides[activeSlide].bullet1}
                 </Text>
               </View>
+              {/* Puce 2 : icône coche ronde + deuxième avantage clé */}
               <View
                 style={[
                   styles.bulletItem,
@@ -455,7 +512,7 @@ export default function WelcomeScreen() {
             </View>
           </View>
 
-          {/* Indicateur de Progression (Dots) */}
+          {/* Indicateurs visuels de progression (3 points, le point actif s'allonge à 24px et prend la couleur du slide) */}
           <View style={styles.dotsRow}>
             {slides.map((_, idx) => (
               <View
@@ -471,7 +528,7 @@ export default function WelcomeScreen() {
             ))}
           </View>
 
-          {/* Boutons d'Action du Slide */}
+          {/* Bouton principal ('Suivant' sur les slides 1-2, 'Choisir le type de compte' sur le dernier) et lien Connexion */}
           <View style={styles.ctaGroup}>
             <Button
               label={
@@ -482,6 +539,7 @@ export default function WelcomeScreen() {
               onPress={handleNextSlide}
             />
 
+            {/* Raccourci direct vers `/login` pour les utilisateurs déjà inscrits */}
             <TouchableOpacity
               style={styles.loginLink}
               onPress={() => router.replace('/login')}
@@ -505,24 +563,28 @@ export default function WelcomeScreen() {
           ]}
           showsVerticalScrollIndicator={false}
         >
+          {/* Surtitre majuscule de l'étape de choix du compte */}
           <Eyebrow style={{ textAlign: isRTL ? 'right' : 'left' }}>
             MASROUF · {isRTL ? 'اختيار نوع الحساب' : 'CHOIX DU COMPTE'}
           </Eyebrow>
 
+          {/* Titre de section invitant à sélectionner le mode de compte */}
           <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left' }}>
             {t('choisir_type_compte')}
           </SectionTitle>
 
+          {/* Texte introductif présentant la différence entre usage individuel et foyer familial */}
           <Body style={{ textAlign: isRTL ? 'right' : 'left', marginBottom: 20 }}>
             {t('choisir_type_compte_desc')}
           </Body>
 
-          {/* CARTE 1 : COMPTE PERSONNEL */}
+          {/* CARTE 1 : COMPTE PERSONNEL (rôle 'user' autonome — charte vert forêt / menthe #EAF7F0) */}
           <TouchableOpacity
             style={styles.accountCard}
             onPress={() => handleSelectAccount('personal')}
             activeOpacity={0.85}
           >
+            {/* En-tête de la carte : pastille icône personne + titre + badge 'Individuel' + sous-titre */}
             <View
               style={[
                 styles.accountCardHeader,
@@ -561,8 +623,10 @@ export default function WelcomeScreen() {
               </View>
             </View>
 
+            {/* Séparateur horizontal léger entre l'en-tête et la liste des fonctionnalités */}
             <View style={styles.featureDivider} />
 
+            {/* Liste des 3 avantages clés du Compte Personnel avec coches vert forêt */}
             <View style={styles.featureList}>
               <View
                 style={[
@@ -614,6 +678,7 @@ export default function WelcomeScreen() {
               </View>
             </View>
 
+            {/* Pied de carte cliquable : libellé 'Choisir Compte Personnel' + flèche directionnelle */}
             <View
               style={[
                 styles.cardActionRow,
@@ -631,12 +696,13 @@ export default function WelcomeScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* CARTE 2 : COMPTE FAMILLE (PARENT) */}
+          {/* CARTE 2 : COMPTE FAMILLE / PARENT (rôle 'parent' mis en avant — bordure bleue #1976D2 et ruban étoilé) */}
           <TouchableOpacity
             style={[styles.accountCard, styles.accountCardFeatured]}
             onPress={() => handleSelectAccount('family')}
             activeOpacity={0.85}
           >
+            {/* Ruban flottant bleu roi en haut à droite mettant en valeur l'expérience familiale complète */}
             <View style={styles.featuredRibbon}>
               <Ionicons name="star" size={12} color={colors.white} />
               <Text style={styles.ribbonText}>
@@ -644,6 +710,7 @@ export default function WelcomeScreen() {
               </Text>
             </View>
 
+            {/* En-tête de la carte Famille : pastille bleue #E3F2FD avec icône groupe, titre, badge bleu et description */}
             <View
               style={[
                 styles.accountCardHeader,
@@ -682,8 +749,10 @@ export default function WelcomeScreen() {
               </View>
             </View>
 
+            {/* Séparateur horizontal léger */}
             <View style={styles.featureDivider} />
 
+            {/* Liste des 4 fonctionnalités familiales avec coches bleues (#1565C0) */}
             <View style={styles.featureList}>
               <View
                 style={[
@@ -751,6 +820,7 @@ export default function WelcomeScreen() {
               </View>
             </View>
 
+            {/* Pied de carte cliquable bleu : ouvre `/inscription?type=family` */}
             <View
               style={[
                 styles.cardActionRow,
@@ -768,7 +838,7 @@ export default function WelcomeScreen() {
             </View>
           </TouchableOpacity>
 
-          {/* Lien de connexion pour utilisateur déjà inscrit */}
+          {/* Lien de connexion en bas de page pour utilisateur déjà inscrit */}
           <TouchableOpacity
             style={[styles.loginLink, { marginTop: 16 }]}
             onPress={() => router.replace('/login')}
@@ -783,8 +853,9 @@ export default function WelcomeScreen() {
   );
 }
 
-// Styles graphiques harmonisés avec la charte Masrouf
+// Styles graphiques harmonisés avec la charte botanique Masrouf (#FBFAF6, vert forêt, bleu famille)
 const styles = StyleSheet.create({
+  // --- Structure générale & barre supérieure (Phases 1, 2, 3) ---
   rootContainer: {
     flex: 1,
     backgroundColor: '#FBFAF6',
@@ -797,6 +868,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     zIndex: 20,
   },
+  // Bouton retour rond translucide affiché à partir de la Phase 2
   backButton: {
     width: 40,
     height: 40,
@@ -807,6 +879,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
+
+  // --- Phase 1 : Accueil botanique, logo SVG, typographie & soulignement SVG ---
   welcomeContainer: {
     flex: 1,
     justifyContent: 'space-between',
@@ -839,11 +913,13 @@ const styles = StyleSheet.create({
     letterSpacing: 1.2,
     textAlign: 'center',
   },
+  // Conteneur centrant la courbe SVG vert clair sous le nom de marque
   underlineContainer: {
     marginTop: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Zone d'action fixe en bas de l'accueil (bouton Commencer + lien Se connecter)
   bottomBar: {
     paddingHorizontal: 24,
     gap: 12,
@@ -864,6 +940,8 @@ const styles = StyleSheet.create({
     color: colors.forest,
     textDecorationLine: 'underline',
   },
+
+  // --- Phase 2 : Carrousel de 3 slides & indicateurs de progression ---
   scrollContent: {
     paddingHorizontal: 20,
     paddingTop: 12,
@@ -888,6 +966,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
+  // Carte blanche ombrée du slide courant
   slideCard: {
     backgroundColor: colors.white,
     borderRadius: 20,
@@ -939,6 +1018,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
     flex: 1,
   },
+  // Ligne des points de pagination sous la carte slide
   dotsRow: {
     flexDirection: 'row',
     justifyContent: 'center',
@@ -961,6 +1041,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
     gap: 12,
   },
+
+  // --- Phase 3 : Cartes de sélection de compte (Personnel vs Famille / Parent) ---
   accountCard: {
     backgroundColor: colors.white,
     borderRadius: 18,
@@ -974,10 +1056,12 @@ const styles = StyleSheet.create({
     shadowRadius: 8,
     elevation: 2,
   },
+  // Mise en relief bleue spécifique à la carte Compte Famille / Parent
   accountCardFeatured: {
     borderColor: '#1976D2',
     backgroundColor: '#FAFBFD',
   },
+  // Ruban étoilé positionné en haut à droite de la carte Famille
   featuredRibbon: {
     position: 'absolute',
     top: -10,

@@ -19,22 +19,32 @@
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
  * - Un en-tête avec titre 'Points et progrès' et flèche de retour.
  * - Le surtitre 'VOS HABITUDES RÉCOMPENSÉES'.
- * - Un grand cartouche hero banner vert forêt (#102B27) affichant le rang (ex: Économe) en grands caractères blancs,
- *   le total de points et une barre de progression horizontale vert menthe (#D9F0E4).
+ * - Un grand cartouche hero banner vert forêt (#112B28) affichant le rang (ex: Économe) en grands caractères blancs,
+ *   le total de points et une barre de progression horizontale vert menthe (#D9EEDD).
  * - Deux lignes d'information : 'Série actuelle' (ex: 2 périodes) et 'Meilleure série' (ex: 4 périodes).
- * - Un texte explicatif rappelant les règles d'attribution des points (+50 pts par budget tenu, bonus de série).
- * - La liste des périodes passées sous forme de cartes élégantes avec icône de coupe dorée ou de cercle gris.
- * - Un bouton vert 'Voir ma dernière récompense'.
+ * - Un texte explicatif rappelant les règles dynamiques d'attribution des points (`db.pointsRules` : récompense par période tenue, bonus de série et seuils Économe/Expert).
+ * - La liste des périodes passées sous forme de cartes `TransactionRow` avec icône trophée (`trophy-outline`) si réussie ou croix (`close-circle-outline`) si dépassée.
+ * - Un bouton vert 'Voir ma dernière récompense' (affiché dès qu'au moins une période est réussie).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useRouter`) : navigation vers l'écran de trophée `/felicitations` pour la dernière période réussie.
+ * - `react` : moteur JSX du composant fonctionnel.
+ * - `react-native` (`Text`, `View`) : mise en page du hero banner vert forêt, textes de rang/points et jauge de progression horizontale.
+ * - `@/components/Screen`, `@/components/Cards` (`InfoRow`, `TransactionRow`), `@/components/ui` (`Body`, `Button`, `EmptyState`, `Eyebrow`, `SectionTitle`).
+ * - `@/constants/theme` (`colors`, `radius`), `@/state/store`, `@/state/selectors` (`pointsFor`), `@/utils/format` (`fmtRange`), `@/utils/i18n`.
  */
 
+// Hook `useRouter` d'Expo Router : ouvre l'écran de célébration `/felicitations` avec l'ID de la dernière période réussie
 import { useRouter } from 'expo-router';
+// Bibliothèque React pour définir le composant d'écran et son arbre JSX
 import React from 'react';
+// Primitives React Native : `View` construit la carte hero banner vert forêt et les deux couches de la jauge de progression ; `Text` affiche le niveau (30px) et le solde de points
 import { Text, View } from 'react-native';
-// Lignes de données bicolores et rangées de transaction réutilisables
+// Composants de cartes : `InfoRow` affiche les compteurs de série (actuelle/meilleure) et `TransactionRow` affiche chaque période clôturée avec trophée/croix et gain
 import { InfoRow, TransactionRow } from '@/components/Cards';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran `Screen` : affiche l'en-tête avec titre 'Points et progrès' + flèche retour sur fond crème #FBFAF6 défilable
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants UI : `Eyebrow` (surtitre), `Body` (règles de points), `SectionTitle` (titre historique), `EmptyState` (carte vide si aucune période finie) et `Button` (bouton récompense)
 import {
   Body,
   Button,
@@ -42,15 +52,15 @@ import {
   Eyebrow,
   SectionTitle,
 } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, vert menthe, or ambré et arrondis)
+// Constantes de thème : fournit `colors.forest` (fond hero), `colors.mint` (jauge et sous-titres), `colors.track` (piste jauge), `colors.white` et `radius.hero` (24px)
 import { colors, radius } from '@/constants/theme';
-// Moteur de calcul des points, niveaux et séries dans SQLite
+// Sélecteur `pointsFor` : évalue toutes les périodes clôturées dans SQLite pour calculer le total, le rang, les séries et le prochain palier
 import { pointsFor } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite : fournit l'instantané `db` (dont `db.pointsRules`) et l'utilisateur connecté `me`
 import { useStore } from '@/state/store';
-// Fonction utilitaire de formatage de plage de dates
+// Fonction utilitaire `fmtRange` : formate les dates début/fin de chaque période clôturée selon la langue active
 import { fmtRange } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation : fournit `t`, `isRTL`, `langue` et `traduireNiveau` pour traduire les rangs (Beginner/Saver/Expert)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -93,26 +103,26 @@ export default function PointsScreen() {
         {t('vos_habitudes_recompensees')}
       </Eyebrow>
 
-      {/* Hero banner vert forêt imposant avec le niveau et la jauge de points */}
+      {/* Hero banner vert forêt (#112B28, coins arrondis 24px) affichant le badge de rang, le total de points et la jauge de progression */}
       <View
         style={{
           backgroundColor: colors.forest,
           borderRadius: radius.hero,
           padding: 24,
           gap: 6,
-          // Aligne à droite en arabe, à gauche en français/anglais
+          // Aligne les textes du badge à droite en arabe RTL, à gauche en français/anglais
           alignItems: isRTL ? 'flex-end' : 'flex-start',
         }}
       >
-        {/* Libellé 'Niveau actuel' en vert menthe discret */}
+        {/* Surtitre discret 'Niveau actuel' en vert menthe (12px) */}
         <Text style={{ color: colors.mint, fontSize: 12, fontWeight: '500' }}>
           {t('niveau_actuel')}
         </Text>
-        {/* Nom du rang atteint traduit en arabe ou français (ex: Économe / مقتصد / Saver) en grands caractères blancs */}
+        {/* Nom du rang actuel traduit (Apprenti/Débutant, Économe ou Expert) en grands caractères blancs (30px gras) */}
         <Text style={{ color: colors.white, fontSize: 30, fontWeight: '700' }}>
           {traduireNiveau(p.level)}
         </Text>
-        {/* Détail chiffré des points cumulés et des points manquants pour passer au rang suivant */}
+        {/* Compteur de points cumulés suivi soit des points manquants vers le prochain rang, soit de la mention niveau maximal */}
         <Text style={{ color: colors.mint, fontSize: 14 }}>
           {p.total} {t('points').toLowerCase()}
           {p.next
@@ -120,7 +130,7 @@ export default function PointsScreen() {
             : `  ·  ${t('niveau_maximal_atteint')}`}
         </Text>
 
-        {/* Conteneur de la barre de progression horizontale */}
+        {/* Piste de la jauge horizontale (vert foncé `colors.track`, hauteur 7px, largeur 100%) */}
         <View
           style={{
             width: '100%',
@@ -130,7 +140,7 @@ export default function PointsScreen() {
             marginTop: 10,
           }}
         >
-          {/* Remplissage vert menthe dynamique proportionnel aux points acquis */}
+          {/* Barre de remplissage vert menthe (`colors.mint`) dont la largeur reflète le ratio `progress` (alignée à droite en RTL) */}
           <View
             style={{
               height: 7,
@@ -175,15 +185,16 @@ export default function PointsScreen() {
         {t('periodes_terminees')}
       </SectionTitle>
 
-      {/* Rendu des périodes passées ou illustration si aucune période n'est encore clôturée */}
+      {/* Historique des périodes clôturées : affiche une carte EmptyState (icône trophée) si vide, sinon chaque période avec trophée/croix et gain en points */}
       {p.periods.length === 0 ? (
+        // Illustration pédagogique affichée tant qu'aucune période budgétaire n'est arrivée à échéance
         <EmptyState
           icon="trophy-outline"
           title={t('aucune_periode_terminee')}
           detail={t('premiere_recompense_info')}
         />
       ) : (
-        // Parcours inversé pour afficher les périodes les plus récentes en haut
+        // Parcours inversé pour placer les périodes les plus récentes en haut : icône trophée si réussie (+points), croix sinon (0)
         [...p.periods].reverse().map((x) => (
           <TransactionRow
             key={x.budget.id}
@@ -201,7 +212,7 @@ export default function PointsScreen() {
         ))
       )}
 
-      {/* Bouton vert forêt : visible si l'utilisateur a au moins une période réussie pour revoir son trophée */}
+      {/* Bouton principal vert : affiché uniquement s'il existe au moins une période réussie, ouvre `/felicitations` avec son ID */}
       {latest ? (
         <Button
           label={t('voir_derniere_recompense')}

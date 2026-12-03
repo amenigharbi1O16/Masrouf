@@ -23,28 +23,38 @@
  * - Un sélecteur d'unité standardisée (Litre, Kilogramme, Gramme, Pièce, etc.).
  * - Un grand bouton vert 'Enregistrer les modifications'.
  * - Un bouton secondaire clair 'Annuler'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture de l'ID produit passé en URL et retour vers la fiche après sauvegarde.
+ * - `react` (`useMemo`, `useState`) : filtrage des catégories de produits et gestion des champs pré-remplis.
+ * - `react-native` (`Image`, `Pressable`, `Text`, `View`) : carte photo tactile avec aperçu carré 48x48px.
+ * - Composants internes (`Screen`, `SelectField`, `PhotoSourceModal`, `AlertBanner`, `Button`, `EmptyState`, `Eyebrow`, `Input`) : formulaire complet, modale photo et état introuvable.
+ * - Constantes, Store & utilitaires (`colors`, `radius`, `UNITS`, `useStore`, `photos`, `i18n`) : mise à jour SQLite (`actions.updateProduct`), capture caméra/galerie et traduction FR/AR.
  */
 
+// Hooks de navigation Expo Router : `useLocalSearchParams` extrait `id` de l'URL et `useRouter` revient à la fiche produit
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// `React`, `useMemo` (filtrage des catégories éligibles) et `useState` (états locaux des champs et de la modale photo)
 import React, { useMemo, useState } from 'react';
+// Primitives React Native : `Image` (aperçu carré 48x48px), `Pressable` (zone tactile de sélection photo), `Text` et `View`
 import { Image, Pressable, Text, View } from 'react-native';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante
 import { Screen } from '@/components/Screen';
-// Sélecteur déroulant personnalisé
+// Sélecteur déroulant modal affichant les listes de catégories de produits et d'unités de mesure
 import { SelectField } from '@/components/SelectField';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : bannière d'erreur rouge, boutons vert/menthe, écran vide si produit absent, surtitre et champs texte
 import { AlertBanner, Button, EmptyState, Eyebrow, Input } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, blanc, bordures et arrondis)
+// Palette officielle et arrondis (`colors.white`, `colors.border`, `colors.muted`, `colors.forest`, `radius.control`) pour la carte photo
 import { colors, radius } from '@/constants/theme';
-// Liste des unités physiques standardisées (L, kg, g, pièce, pack)
+// Liste des unités physiques standardisées (`UNITS` : L, kg, g, pièce, pack) proposée dans le sélecteur d'unité
 import { UNITS } from '@/constants/units';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite exposant `db.products`, `db.categories`, `me` et `actions.updateProduct`
 import { useStore } from '@/state/store';
-// Utilitaire d'accès à la caméra et à la galerie photo native
+// Utilitaires natifs d'accès à la galerie photo (`pickPhotoFromGallery`) et à l'appareil photo (`takePhotoWithCamera`)
 import { pickPhotoFromGallery, takePhotoWithCamera } from '@/utils/photos';
-// Modal de choix de la source de photo (Caméra vs Galerie)
+// Feuille modale proposant à l'utilisateur de prendre une photo, choisir depuis la galerie ou supprimer la photo actuelle
 import { PhotoSourceModal } from '@/components/PhotoSourceModal';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (FR/AR), `isRTL` (inversion droite-gauche) et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -71,16 +81,22 @@ export default function EditProductScreen() {
   const product = db.products.find((p) => p.id === id);
 
   // États locaux initialisés avec les valeurs existantes de l'article
+  // Libellé du produit (obligatoire lors de la validation)
   const [name, setName] = useState(product?.name ?? '');
+  // Marque commerciale du produit
   const [brand, setBrand] = useState(product?.brand ?? '');
+  // URI locale de la photo du produit (ou chaîne vide après suppression)
   const [photo, setPhoto] = useState(product?.photo);
   // Contrôle d'affichage de la modal de sélection de source photo (Caméra vs Galerie)
   const [photoModalOpen, setPhotoModalOpen] = useState(false);
+  // Identifiant de la catégorie produit rattachée
   const [categoryId, setCategoryId] = useState(product?.categoryId ?? '');
+  // Unité physique par défaut (L, kg, g, pièce, etc.)
   const [unit, setUnit] = useState(product?.unit ?? '');
+  // Message d'erreur rouge affiché si le nom est vidé
   const [error, setError] = useState('');
 
-  // Sécurité : si le produit a été supprimé ou est introuvable
+  // Sécurité : si le produit a été supprimé ou est introuvable, affiche un écran vide avec bouton de retour
   if (!product) {
     return (
       <Screen title={t('modifier_produit')} back>
@@ -162,7 +178,7 @@ export default function EditProductScreen() {
         autoCapitalize="words"
       />
 
-      {/* Bouton tactile de sélection ou remplacement de la photo de l'article */}
+      {/* Bouton tactile de sélection ou remplacement de la photo de l'article (carte blanche bordée avec sens RTL) */}
       <Pressable
         onPress={() => setPhotoModalOpen(true)}
         accessibilityRole="button"
@@ -178,6 +194,7 @@ export default function EditProductScreen() {
           gap: 12,
         }}
       >
+        {/* Colonne de texte : sous-label gris et action en vert forêt */}
         <View style={{ flex: 1, alignItems: isRTL ? 'flex-end' : 'flex-start' }}>
           <Text style={{ fontSize: 11, fontWeight: '500', color: colors.muted }}>
             {t('photo_facultative')}
@@ -193,7 +210,7 @@ export default function EditProductScreen() {
             {photo ? t('changer_photo') : t('ajouter_photo_btn')}
           </Text>
         </View>
-        {/* Aperçu miniature carré de la photo sélectionnée */}
+        {/* Aperçu miniature carré (48x48px) de la photo sélectionnée */}
         {photo ? (
           <Image
             source={{ uri: photo }}

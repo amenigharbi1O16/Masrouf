@@ -3,11 +3,45 @@
  * RÔLE    : Génération et calcul des données historiques réelles sur 6 mois
  *           pour le graphique de comparaison mensuelle "Pill Bar Chart"
  *           adapté aux trois profils : Parent, Enfant et Utilisateur normal.
+ *
+ * MISSION DU FICHIER :
+ *   Agrège depuis la base locale (`DB`) les dépenses, achats, allocations et budgets
+ *   sur une fenêtre glissante de 6 mois civils afin de produire des séries prêtes
+ *   à être tracées par le composant graphique `PillBarChart`.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Fournit la logique métier de consolidation historique sans duplication dans les
+ *   écrans d'analyse/tableau de bord : gère les cas spécifiques Parent (évite le
+ *   double comptage entre dépenses parentales et allocations versées aux enfants),
+ *   Enfant (budget alloué ou solde courant) et Utilisateur standard.
+ *
+ * IMPACT SUR L'INTERFACE / CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente directement les barres en pilule des 6 derniers mois, les libellés
+ *   localisés des mois (FR, AR, EN) sur l'axe horizontal, le taux de consommation (%),
+ *   les montants dépensés/restants affichés au toucher d'une barre et la mise en
+ *   évidence visuelle du mois en cours (`isCurrent`).
+ *
+ * LIBRAIRIES ET MODULES UTILISÉS :
+ *   - `@/state/types` : type `DB` représentant le snapshot complet des données locales.
+ *   - `./format` : fonctions `monthShort` et `monthShortLocale` pour formater les mois.
+ *   - API standard JS : `Date` et `Intl.DateTimeFormat` pour les libellés et bornes.
  */
 
+// Type global de la base de données locale (`expenses`, `purchases`, `allocations`, `budgets`, `familyBudgets`, `users`)
+// Aide à lire de façon typée les transactions et budgets qui alimentent les barres affichées sur le graphique
 import type { DB } from '@/state/types';
+// Utilitaires de formatage court des mois (`monthShort` en anglais, `monthShortLocale` en français/arabe)
+// Affiche à l'écran les étiquettes abrégées des mois sous chaque barre du graphique ("Nov", "Janv.", "نوفمبر")
 import { monthShort, monthShortLocale } from './format';
 
+/**
+ * Structure normalisée d'une barre mensuelle exploitée par le composant `PillBarChart`.
+ * Agrège les totaux réels calculés depuis SQLite / le Store pour un mois civil donné.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Chaque objet correspond à une barre verticale (pilule) avec son nom de mois (`shortLabel`),
+ *   son infobulle détaillée (`label`, `spent`, `allocated`, `remaining`, `pct`) et son style actif (`isCurrent`).
+ */
 export interface PillBarChartItem {
   key: string; // ex: "2026-11"
   label: string; // ex: "nov. 2026"
@@ -22,7 +56,17 @@ export interface PillBarChartItem {
 }
 
 /**
- * Génère la liste chronologique des 6 derniers mois civils se terminant au mois de référence.
+ * MISSION DE LA FONCTION : generatePast6Months
+ *   Construit la fenêtre chronologique des 6 derniers mois civils (du plus ancien au plus récent)
+ *   avec libellés courts localisés (`FR`, `AR`, `EN`) et bornes exactes `[start, end]`.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Sert de base temporelle commune aux fonctions `getParentTotalMonthlyHistory`,
+ *   `getChildMonthlyHistory` et `getUserMonthlyHistory` pour filtrer les enregistrements par mois.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Fournit les 6 étiquettes d'abscisses affichées sous les barres du graphique (`shortLabel`)
+ *   ainsi que les intitulés longs (`label`, ex. "nov. 2026") affichés dans les détails du mois sélectionné.
  */
 export function generatePast6Months(
   endMonthKey: string,
@@ -76,8 +120,18 @@ export function generatePast6Months(
 }
 
 /**
- * PROFIL PARENT : Historique consolidé des dépenses globales du parent sur 6 mois
- * Inclut : Achats de produits + Dépenses directes + Montants alloués / transférés aux enfants
+ * MISSION DE LA FONCTION : getParentTotalMonthlyHistory
+ *   Calcule l'historique consolidé des dépenses et budgets du parent sur les 6 derniers mois.
+ *   Inclut : Achats de produits + Dépenses directes + Montants alloués / transférés aux enfants
+ *   (en évitant tout double comptage si l'allocation est déjà reflétée dans `expenses`).
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Centralise le calcul du suivi budgétaire familial côté Parent pour le tableau de bord
+ *   et les écrans statistiques administrateur.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Alimente le graphique 6 mois visible par le profil Parent (`spent`, `allocated`, `remaining`, `pct`),
+ *   permettant de comparer visuellement la consommation du foyer mois par mois.
  */
 export function getParentTotalMonthlyHistory(
   db: DB,
@@ -142,8 +196,17 @@ export function getParentTotalMonthlyHistory(
 }
 
 /**
- * PROFIL ENFANT : Historique personnel de consommation d'un enfant sur 6 mois
- * Basé sur son budget personnel alloué et ses achats/dépenses réels
+ * MISSION DE LA FONCTION : getChildMonthlyHistory
+ *   Calcule l'historique personnel de consommation d'un enfant sur 6 mois
+ *   à partir de son budget alloué, de ses allocations reçues et de ses achats/dépenses réels.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Permet au profil Enfant (ou au Parent consultant un enfant) de suivre l'évolution
+ *   mensuelle de son argent de poche avec repli sur `allocatedTotal` ou `balance` pour le mois actif.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Affiche sur le graphique en barres du tableau de bord Enfant / fiche Enfant les hauteurs
+ *   mensuelles dépensées, le reste disponible et le pourcentage consommé.
  */
 export function getChildMonthlyHistory(
   db: DB,
@@ -199,8 +262,17 @@ export function getChildMonthlyHistory(
 }
 
 /**
- * PROFIL UTILISATEUR NORMAL : Historique personnel de consommation sur 6 mois
- * Basé sur les achats, dépenses et budget personnel du compte individuel
+ * MISSION DE LA FONCTION : getUserMonthlyHistory
+ *   Calcule l'historique personnel de consommation sur 6 mois pour un utilisateur individuel
+ *   à partir de ses dépenses directes, achats de produits et budgets mensuels personnels.
+ *
+ * DANS QUOI ELLE AIDE :
+ *   Fournit au profil Utilisateur normal (`user`) ses statistiques mensuelles consolidées
+ *   sans inclure de logique familiale Parent/Enfant.
+ *
+ * IMPACT SUR L'INTERFACE :
+ *   Alimente le graphique comparatif des 6 derniers mois affiché sur l'écran d'accueil
+ *   et l'écran d'analytique de l'utilisateur standard.
  */
 export function getUserMonthlyHistory(
   db: DB,

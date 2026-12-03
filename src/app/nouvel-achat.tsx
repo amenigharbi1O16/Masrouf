@@ -28,17 +28,25 @@
  *   5. Champ 'Date d'achat' pré-rempli à la date du jour.
  * - Un bouton vert d'action 'Comparer le prix et enregistrer'.
  * - Un bouton d'annulation qui revient en arrière.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture du `productId` optionnel et navigation vers `/comparer-prix` ou retour arrière.
+ * - `react` (`React`) : rendu JSX de l'écran de saisie d'achat.
+ * - Composants internes (`PurchaseForm`, `Screen`, `Eyebrow`) : formulaire complet réutilisable de ticket de caisse, barre de navigation et surtitre.
+ * - Utilitaires (`useTranslation`) : traduction FR/AR des libellés et alignement RTL/LTR.
  */
 
+// Hooks Expo Router : `useLocalSearchParams` lit un éventuel `productId` pré-sélectionné et `useRouter` ouvre `/comparer-prix` ou revient en arrière
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Importation de `React` pour le rendu JSX du composant d'écran
 import React from 'react';
-// Formulaire réutilisable de saisie d'un achat de produit
+// Formulaire réutilisable affichant à l'écran les champs Produit (verrouillable), Quantité, Unité, Prix (DT), Magasin, Date et les boutons Valider/Annuler
 import { PurchaseForm } from '@/components/PurchaseForm';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour et zone défilante sécurisée
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Surtitre majuscule discret (`Eyebrow`) affiché juste au-dessus du formulaire
 import { Eyebrow } from '@/components/ui';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (traduction FR/AR) et `isRTL` (alignement droite-gauche)
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -67,7 +75,7 @@ export default function AddPurchaseScreen() {
         {t('enregistrer_achat_produit')}
       </Eyebrow>
 
-      {/* Formulaire complet de saisie d'achat */}
+      {/* Formulaire complet de saisie d'achat (`lockProduct` fige l'article quand l'écran est ouvert depuis sa fiche détaillée) */}
       <PurchaseForm
         initial={{ productId }}
         lockProduct={!!productId}

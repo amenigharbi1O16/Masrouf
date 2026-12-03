@@ -21,22 +21,33 @@
  * - Un champ de montant 'Budget total (DT)' avec pavé numérique décimal adapté aux 3 décimales (ex: 1200.000).
  * - En mode modification : la liste de toutes les enveloppes actuelles avec champ de saisie pour chacune.
  * - Une bannière d'information calculant la somme allouée et le solde restant non alloué.
+ * - En mode Enfant (lecture seule du budget global) : bannière d'information affichant le montant exact alloué par le parent, bouton de répartition par catégorie si le montant > 0 et bouton de retour à l'accueil.
  * - Un bouton vert 'Répartir par catégorie' (en création) ou 'Enregistrer les modifications' (en édition).
  * - Un bouton secondaire clair 'Annuler'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture des paramètres `mode`/`id`/`defaultStart`/`defaultEnd` et navigation vers `/allocation-budget` ou retour.
+ * - `react` (`useMemo`, `useState`) : mémorisation du budget édité/dupliqué et gestion réactive des dates, du montant total et des enveloppes.
+ * - `react-native` (`View`) : conteneur flex alignant le titre de section et le bouton de répartition 100 % en mode édition.
+ * - Composants internes (`Screen`, `AlertBanner`, `Button`, `Eyebrow`, `Input`, `SectionTitle`) : mise en page homogène, bannières d'état/erreur et champs de saisie.
+ * - Store, sélecteurs & utilitaires (`useStore`, `allocated`, `currentBudget`, `format`, `i18n`, `categoryMatching`) : lecture/écriture SQLite, calcul de jours/DT, traduction/RTL et catégorie Enfant.
  */
 
+// Hooks de navigation Expo Router : lit `mode`, `id`, `defaultStart`, `defaultEnd` et pilote les transitions entre écrans
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// `React`, `useMemo` (recherche optimisée du budget existant/dupliqué) et `useState` (états du formulaire de période et d'allocations)
 import React, { useMemo, useState } from 'react';
+// Conteneur natif `View` alignant la ligne « Répartition par catégorie » avec le bouton « Répartir (100%) » en mode édition
 import { View } from 'react-native';
-// Conteneur d'écran avec flèche de retour arrière et gestion du défilement
+// Conteneur d'écran affichant la barre supérieure avec titre, flèche de retour arrière et zone défilante
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques d'interface : bannières colorées (warning/danger/info), boutons, surtitre, champs texte/numériques et titres de section
 import { AlertBanner, Button, Eyebrow, Input, SectionTitle } from '@/components/ui';
-// Sélecteurs de calcul financier SQLite (total alloué, budget en cours)
+// Sélecteurs SQLite : `allocated` additionne les montants des enveloppes et `currentBudget` retrouve la période active de l'utilisateur
 import { allocated, currentBudget } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite exposant `db` (budgets, catégories, allocations), `me` (rôle parent/enfant) et `actions.saveBudget`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul de dates et de montants en DT
+// Fonctions utilitaires : calcul d'intervalles (`addDays`, `daysBetween`, `getExactMonthBounds`), validation ISO (`isValidISO`) et formatage DT (`formatTND`, `money`, `toNum`)
 import {
   addDays,
   daysBetween,
@@ -48,9 +59,9 @@ import {
   todayISO,
   toNum,
 } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation fournissant `t` (FR/AR), `isRTL` (sens droite-gauche), `langue` et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
-// Rapprochement et catégorie canonique Enfant
+// Utilitaires de détection de la catégorie familiale « Enfant » afin de l'inclure automatiquement dans les enveloppes d'un parent/admin
 import { findEnfantCategory, CANONICAL_ENFANT_ID } from '@/utils/categoryMatching';
 
 /**
@@ -167,36 +178,40 @@ export default function BudgetPeriodScreen() {
   // Sécurité : si la session est expirée
   if (!me) return null;
 
-  // Sécurité : le compte enfant a son budget fixé par son parent et ne peut pas l'éditer
+  // Sécurité : le compte enfant a son budget global fixé par son parent et passe ici en mode lecture seule
   const isChild = me.role === 'child' || me.accountType === 'child';
   if (isChild) {
+    // Calcul des bornes exactes du mois civil courant (1er et dernier jour) pour rechercher les allocations familiales
     const now = new Date();
     const currentMonthKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
     const startOfMonth = `${currentMonthKey}-01`;
     const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
     const endOfMonth = `${currentMonthKey}-${String(lastDay).padStart(2, '0')}`;
 
+    // Recherche dans SQLite d'un budget déjà rattaché au compte enfant pour le mois ou la date du jour
     const chBudget =
       db.budgets.find(
         (b) => b.userId === me.id && (b.start.slice(0, 7) === currentMonthKey || (b.start <= todayISO() && todayISO() <= b.end))
       ) || db.budgets.find((b) => b.userId === me.id);
 
+    // Somme des enveloppes transférées par le parent dans la table SQLite `allocations` sur le mois courant
     const allocsInMonth = db.allocations
       .filter((a) => a.childId === me.id && a.date >= startOfMonth && a.date <= endOfMonth)
       .reduce((s, a) => s + a.amount, 0);
 
+    // Montant exact du budget enfant retenu par ordre de priorité (allocation parentale explicite, budget SQLite, transferts du mois, solde ou budget mensuel)
     const childAllocatedBudget = me.allocatedTotal || chBudget?.total || allocsInMonth || me.balance || me.budgetMensuel || 0;
 
-    // Rendu en lecture seule informant que le budget est géré par le parent
+    // Rendu en lecture seule informant que le budget global est géré par le parent (aucune modification du montant total possible)
     return (
       <Screen title={t('budget')} back onBack={() => router.replace('/(tabs)')}>
-        {/* Bannière explicative sur l'allocation parentale avec montant exact sans altération */}
+        {/* Bannière bleue d'information affichant en lecture seule le montant exact alloué par le parent (formaté en DT) */}
         <AlertBanner
           tone="info"
           title={t('compte_enfant')}
           detail={`${t('budget_alloue_par_parent')} (${formatTND(childAllocatedBudget)})`}
         />
-        {/* Bouton pour partitionner le budget sur les catégories sélectionnées */}
+        {/* Bouton vert autorisant uniquement l'enfant à répartir ce montant imposé sur ses propres catégories */}
         {childAllocatedBudget > 0 && (
           <Button
             label={isRTL ? 'تقسيم الميزانية على الفئات' : 'Partitionner mon budget sur les catégories'}
@@ -212,7 +227,7 @@ export default function BudgetPeriodScreen() {
             }
           />
         )}
-        {/* Bouton de retour vers le tableau de bord */}
+        {/* Bouton secondaire de retour vers le tableau de bord */}
         <Button
           label="Retour à l'accueil"
           variant="secondary"
@@ -222,15 +237,17 @@ export default function BudgetPeriodScreen() {
     );
   }
 
-  // Sécurité : si on a demandé d'éditer un budget introuvable
+  // Sécurité : si l'écran est ouvert en mode édition (`mode=edit`) mais qu'aucun budget correspondant n'existe dans SQLite
   if (editing && !existing) {
     return (
       <Screen title={t('modifier_budget')} back>
+        {/* Bannière bleue invitant l'utilisateur à créer une première période budgétaire */}
         <AlertBanner
           tone="info"
           title={t('aucun_budget_a_modifier')}
           detail={t('creer_periode_dabord')}
         />
+        {/* Bouton vert redirigeant vers le formulaire de création de budget */}
         <Button
           label={t('creer_budget')}
           onPress={() => router.replace('/budget-mois')}
@@ -261,18 +278,23 @@ export default function BudgetPeriodScreen() {
    * Retourne une chaîne vide si tout est correct, ou un message d'erreur précis affiché dans la bannière rouge.
    */
   const validate = (): string => {
+    // Bloque toute modification si la date de fin est déjà passée (période clôturée)
     if (isClosedPeriod) {
       return t('budget_periode_cloturee_erreur');
     }
+    // Bloque la création d'une nouvelle période entièrement dans le passé
     if (!editing && end < today) {
       return t('impossible_creer_budget_passe');
     }
+    // Vérifie que les deux dates respectent strictement le format YYYY-MM-DD
     if (!isValidISO(start) || !isValidISO(end)) {
       return t('erreur_format_dates');
     }
+    // Vérifie la cohérence chronologique (date de fin postérieure ou égale au début)
     if (end < start) {
       return t('erreur_date_fin_anterieure');
     }
+    // Vérifie que le budget global saisi est un nombre fini strictement positif
     if (!Number.isFinite(totalN) || totalN <= 0) {
       return t('erreur_total_positif');
     }
@@ -280,6 +302,7 @@ export default function BudgetPeriodScreen() {
     if (!editing && duplicateBudget) {
       return t('erreur_budget_unique_mois');
     }
+    // En édition, vérifie que la somme des enveloppes ne dépasse pas le plafond global
     if (editing && allocSum > totalN) {
       return `${t('erreur_depassement_allocations')}${money(allocSum - totalN)}.`;
     }
@@ -417,7 +440,7 @@ export default function BudgetPeriodScreen() {
       {/* Affichage conditionnel selon le mode d'édition ou de création */}
       {editing ? (
         <>
-          {/* Titre de la section de réallocation avec répartition automatique */}
+          {/* Titre de la section de réallocation aligné avec le bouton d'auto-répartition 100 % */}
           <View
             style={{
               flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -427,9 +450,11 @@ export default function BudgetPeriodScreen() {
               marginBottom: 8,
             }}
           >
+            {/* Titre « Répartition par catégorie » aligné selon RTL/LTR */}
             <SectionTitle style={{ textAlign: isRTL ? 'right' : 'left', marginBottom: 0 }}>
               {t('repartition_par_categorie')}
             </SectionTitle>
+            {/* Bouton secondaire menthe recalculant proportionnellement 100 % du total sur les catégories éditées */}
             <Button
               label={isRTL ? 'توزيع 100%' : 'Répartir (100%)'}
               variant="secondary"

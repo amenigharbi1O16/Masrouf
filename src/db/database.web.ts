@@ -1,25 +1,49 @@
 // ============================================================
 // FICHIER : src/db/database.web.ts
+// MISSION DU FICHIER :
+//   Fournir une implémentation miroir complète et synchrone de la base de données
+//   Masrouf pour la plateforme Web (`react-native-web` / Expo Web), en émulant
+//   l'API `expo-sqlite` (`db.execSync`, `db.runSync`, `db.getFirstSync`, `db.getAllSync`)
+//   au-dessus de la mémoire vive et du stockage persistant `window.localStorage`.
+//
 // RÔLE DANS L'APPLICATION :
 //   Moteur de base de données miroir dédié à la plateforme Web (navigateurs Chrome, Firefox, Safari).
 //   Émule l'API synchrone d'expo-sqlite (`db.runSync`, `db.getFirstSync`, `db.getAllSync`)
-//   en stockant l'intégralité des 12 tables relationnelles dans le `localStorage` du navigateur.
-//   Ceci évite l'erreur classique "Sync operation timeout" causée par les bindings C++ absents du Web.
+//   en stockant les tables relationnelles (schéma initial + tables familiales `family_fund`,
+//   `family_allocation`, `money_request`, `family_budget`, `notification`, etc.) dans le
+//   `localStorage` du navigateur sous la clé `masrouf_web_v3`.
+//   Ceci évite l'erreur "Sync operation timeout" causée par l'absence de bindings SQLite natifs sur Web.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Grâce à l'extension `.web.ts` reconnue automatiquement par le bundler Metro,
+//   `src/state/sqlite-bridge.ts` et `src/db/queries.ts` importent `@/db/database`
+//   sans aucune modification de code et consomment ce store Web de manière transparente.
 //
 // ANALOGIE DE LA VIE RÉELLE :
-//   C'est la version carnet de notes numérique accessible sur ordinateur : même si le coffre-fort
-//   physique en métal (SQLite mobile) n'est pas transportable sur un navigateur de bureau,
-//   le carnet reproduit exactement les mêmes fiches et les sauvegarde dans la mémoire du navigateur.
+//   C'est le registre numérique accessible sur navigateur : même si le moteur SQLite natif C++
+//   n'est pas disponible sur navigateur de bureau, cette couche reproduit exactement les mêmes
+//   tables et sauvegarde les données dans `localStorage`.
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
-//   Permet de tester et présenter l'application Masrouf directement dans un navigateur
-//   avec les mêmes utilisateurs de test (admin@masrouf.tn, user@masrouf.tn), les mêmes calculs
-//   de budget en dinars tunisiens et les mêmes jauges de gamification sans aucun blocage.
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT DANS L'INTERFACE UTILISATEUR :
+//   Permet d'exécuter Masrouf directement sur navigateur Web avec les mêmes profils
+//   (Parent `admin@gmail.com`, Utilisateur `user@gmail.com` / `ines.benali@gmail.com`, Enfants),
+//   les mêmes graphiques budgétaires en dinars tunisiens, la caisse familiale, les allocations
+//   aux enfants, les notifications in-app et la même gamification.
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - API Web standard `window.localStorage` (Web Storage API) : assure la persistance
+//     locale des données JSON (`masrouf_web_v3` et sauvegarde `masrouf_web_v3_backup_etape2`)
+//     entre deux rechargements du navigateur, alimentant l'interface Web hors-ligne.
+//   - Aucun import externe (`expo-sqlite` volontairement absent) afin d'éviter tout
+//     module natif C++/WASM bloquant sur navigateur.
 // ============================================================
 
+// Sel cryptographique fixe utilisé pour les comptes de démonstration sur Web
 export const DEFAULT_SALT = '11112222333344445555666677778888';
+// Empreinte SHA-256 salée du compte Parent/Admin de démonstration (`admin@gmail.com`)
 export const DEFAULT_ADMIN_HASH =
   '11112222333344445555666677778888:60f3d9f2c7bf6bbd6e6263a454cf9a5d4c0cfd7342a7e5e04ad25be69b1d492b';
+// Empreinte SHA-256 salée des comptes Utilisateur de démonstration (`user@gmail.com`, `ines.benali@gmail.com`)
 export const DEFAULT_USER_HASH =
   '11112222333344445555666677778888:e6f2daa877de06e7f3d664fb9d340962466508050464c33f8649876bc10a43aa';
 
@@ -47,12 +71,19 @@ export type UserRow = {
   budget_mensuel: number;
   /** Préférence de langue d'affichage de l'interface (fr, ar, en) */
   langue: string;
+  /** Identifiant du compte Parent responsable dans le mode Masrouf Famille (null si indépendant) */
   parent_id?: string | null;
+  /** Identifiant du foyer familial partagé entre le Parent et ses Enfants */
   family_id?: string | null;
+  /** Nature du compte ('personal', 'family' pour le Parent, 'child' pour l'Enfant) */
   account_type?: string | null;
+  /** Solde disponible actuel du portefeuille (en DT) affiché sur le tableau de bord */
   balance?: number;
+  /** Cumul des dotations reçues par un Enfant ou allouées dans le foyer (en DT) */
   allocated_total?: number;
+  /** Nom du foyer familial affiché sur l'espace Parent (`(admin)/dashboard.tsx`, `(admin)/enfants.tsx`) */
   family_name?: string | null;
+  /** Date/heure ISO de création du compte */
   created_at: string;
 };
 
@@ -85,11 +116,17 @@ export type CategoryRow = {
   is_system: number;
   /** Thème de regroupement visuel (Essentiel, Vie quotidienne, Logement, etc.) */
   theme: string;
+  /** Propriétaire de la catégorie sur mesure (null/undefined pour les catégories système) */
   user_id?: number | null;
+  /** Description libre affichée dans `gerer-categories.tsx` */
   description?: string | null;
+  /** Couleur hexadécimale personnalisée du badge/icône de catégorie */
   color?: string | null;
+  /** Indique si la catégorie a été créée manuellement par l'utilisateur ou le Parent (1 = oui) */
   is_custom?: number;
+  /** Portée de partage : personnelle ('personal') ou partagée avec les enfants ('family') */
   scope?: 'personal' | 'family';
+  /** Date de création optionnelle pour les catégories personnalisées */
   created_at?: string;
 };
 
@@ -198,6 +235,10 @@ export type SettingsRow = {
   threshold_expert: number;
 };
 
+/**
+ * Catalogue initial des 16 catégories standard (6 produits + 10 dépenses) utilisé sur Web
+ * pour pré-peupler l'assistant d'accueil (`onboarding.tsx`) et l'écran `gerer-categories.tsx`.
+ */
 export const DEFAULT_CATEGORIES: CategoryRow[] = [
   // Type Product avec icônes vectorielles sans emojis
   { id: 1, name_key: 'Alimentation', type: 'product', icon: 'restaurant-outline', default_percent: 25, is_default: 1, is_active: 1, is_system: 0, theme: 'Essentiel' },
@@ -219,6 +260,16 @@ export const DEFAULT_CATEGORIES: CategoryRow[] = [
   { id: 16, name_key: 'Autres', type: 'expense', icon: 'cart-outline', default_percent: 5, is_default: 1, is_active: 1, is_system: 1, theme: 'Divers' },
 ];
 
+/**
+ * MISSION DE LA CLASSE : WebDatabaseStore
+ *   Conteneur en mémoire vive reproduisant toutes les tables relationnelles de `masrouf.db`
+ *   sur navigateur Web et synchronisant automatiquement chaque modification dans `window.localStorage`
+ *   sous la clé `masrouf_web_v3`.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Alimente l'ensemble des écrans Web (tableaux de bord Personnel, Enfant et Parent,
+ *   budgets par périodes, caisse familiale, allocations et notifications).
+ */
 class WebDatabaseStore {
   user: UserRow[] = [
     {
@@ -298,14 +349,22 @@ class WebDatabaseStore {
   expense: ExpenseRow[] = [];
   month_budget: MonthBudgetRow[] = [];
   category_budget: CategoryBudgetRow[] = [];
+  /** Budgets à périodes personnalisées (`budget-mois.tsx`, `(tabs)/index.tsx`) */
   budget: any[] = [];
+  /** Enveloppes allouées par catégorie au sein d'un budget (`allocation-budget.tsx`) */
   envelope: any[] = [];
+  /** Caisse centrale familiale du Parent (`(admin)/dashboard.tsx`, `(admin)/enfants.tsx`) */
   family_fund: any[] = [];
+  /** Historique des virements d'argent Parent -> Enfant (`(admin)/enfants.tsx`, `(admin)/historique.tsx`) */
   family_allocation: any[] = [];
+  /** Demandes d'argent envoyées par les Enfants au Parent (`pending` / `approved` / `rejected`) */
   money_request: any[] = [];
+  /** Budgets familiaux multi-membres du Parent (`(admin)/budget-analyses.tsx`) */
   family_budget: any[] = [];
+  /** Alertes budgétaires 80%/100% persistées (`notifications.tsx` et pastille d'accueil) */
   notification: any[] = [];
 
+  /** Paramètres de barème de points et seuils de niveaux (`points.tsx`) */
   settings: SettingsRow = {
     id: 1,
     points_per_category: 10,
@@ -441,9 +500,17 @@ class WebDatabaseStore {
   }
 }
 
+// Instance unique en mémoire du store Web chargée depuis `window.localStorage`
 const store = new WebDatabaseStore();
 
+/**
+ * MISSION DE L'OBJET : db (adaptateur Web synchrone)
+ *   Expose exactement la même signature que `SQLiteDatabase` d'`expo-sqlite`
+ *   (`execSync`, `runSync`, `getFirstSync`, `getAllSync`) pour que `sqlite-bridge.ts`
+ *   et `queries.ts` fonctionnent à l'identique dans un navigateur Web.
+ */
 export const db = {
+  // Sur Web, les DDL (`CREATE TABLE`, `PRAGMA`, `CREATE VIEW`) sont sans effet car le store JSON est déjà structuré
   execSync: (_sql: string) => {},
 
   runSync: (sql: string, params: any[] = []): { lastInsertRowId: number; changes: number } => {
@@ -723,6 +790,7 @@ export const db = {
     }
 
     // DELETE FROM CATEGORY
+    // Simulation SQL : Suppression définitive d'une catégorie personnalisée depuis `gerer-categories.tsx`
     if (s.includes('DELETE FROM CATEGORY')) {
       const [id] = params;
       store.category = store.category.filter((c) => c.id !== id && String(c.id) !== String(id));
@@ -731,6 +799,7 @@ export const db = {
     }
 
     // PRODUCT OPERATIONS
+    // Simulation SQL : Création, modification et suppression en cascade d'articles du catalogue (`produits.tsx`)
     if (s.includes('INSERT INTO PRODUCT')) {
       const [name, brand, catId, unit, photoPath, userId] = params;
       const id = (store.product.length > 0 ? Math.max(...store.product.map((p) => p.id)) : 0) + 1;
@@ -771,6 +840,7 @@ export const db = {
     }
 
     // DELETE FROM USER
+    // Simulation SQL : Suppression d'un compte et nettoyage en cascade de ses achats, dépenses, produits et budgets
     if (s.includes('DELETE FROM USER')) {
       const [id] = params;
       store.user = store.user.filter((u) => u.id !== id && String(u.id) !== String(id));
@@ -784,6 +854,7 @@ export const db = {
     }
 
     // PURCHASE OPERATIONS
+    // Simulation SQL : Enregistrement, mise à jour et suppression d'achats d'articles (`nouvel-achat.tsx`, `modifier-achat.tsx`)
     if (s.includes('INSERT INTO PURCHASE')) {
       const [prodId, userId, catId, storeName, qte, unit, price, date, month] = params;
       const id = (store.purchase.length > 0 ? Math.max(...store.purchase.map((p) => p.id)) : 0) + 1;
@@ -829,6 +900,7 @@ export const db = {
     }
 
     // EXPENSE OPERATIONS
+    // Simulation SQL : Enregistrement, mise à jour et suppression de dépenses directes (`nouvelle-depense.tsx`, `modifier-depense.tsx`)
     if (s.includes('INSERT INTO EXPENSE')) {
       const [userId, catId, amount, label, date, month] = params;
       const id = (store.expense.length > 0 ? Math.max(...store.expense.map((e) => e.id)) : 0) + 1;
@@ -871,6 +943,7 @@ export const db = {
     }
 
     // BUDGET OPERATIONS
+    // Simulation SQL : Gestion des périodes budgétaires (`budget`, `month_budget`) et enveloppes (`category_budget`)
     if (s.includes('INSERT INTO BUDGET')) {
       const [userId, start, end, total] = params;
       const id = (store.budget.length > 0 ? Math.max(...store.budget.map((b: any) => b.id)) : 0) + 1;
@@ -931,6 +1004,7 @@ export const db = {
     }
 
     // FAMILY_FUND
+    // Simulation SQL : Création ou mise à jour du solde et des contributions de la caisse familiale (`(admin)/dashboard.tsx`)
     if (s.includes('FAMILY_FUND')) {
       if (s.includes('INSERT') || s.includes('REPLACE')) {
         const [id, parentId, balance, totalContribs, updatedAt] = params;
@@ -944,6 +1018,7 @@ export const db = {
     }
 
     // FAMILY_ALLOCATION
+    // Simulation SQL : Création, modification ou suppression d'un versement Parent -> Enfant (`(admin)/enfants.tsx`)
     if (s.includes('FAMILY_ALLOCATION')) {
       if (s.includes('DELETE FROM')) {
         const [id] = params;
@@ -978,6 +1053,7 @@ export const db = {
     }
 
     // MONEY_REQUEST
+    // Simulation SQL : Enregistrement d'une demande d'argent Enfant et réponse (approuvée/refusée) du Parent
     if (s.includes('MONEY_REQUEST')) {
       if (s.includes('UPDATE')) {
         const [status, respondedAt, id] = params;
@@ -1001,6 +1077,7 @@ export const db = {
     }
 
     // FAMILY_BUDGET
+    // Simulation SQL : Enregistrement ou mise à jour d'un budget familial multi-membres (`(admin)/budget-analyses.tsx`)
     if (s.includes('FAMILY_BUDGET')) {
       if (s.includes('INSERT') || s.includes('REPLACE')) {
         const [id, parentId, start, end, total, allocs, createdAt] = params;
@@ -1014,6 +1091,7 @@ export const db = {
     }
 
     // NOTIFICATION
+    // Simulation SQL : Persistance d'une nouvelle alerte (80%/100%) et marquage lu (`is_read = 1`) pour `notifications.tsx`
     if (s.includes('NOTIFICATION')) {
       if (s.includes('UPDATE') && s.includes('IS_READ = 1')) {
         if (s.includes('USER_ID = ?')) {
@@ -1086,6 +1164,7 @@ export const db = {
     }
 
     // COUNT ACTIVE ADMINS
+    // Simulation SQL : Comptage des comptes administrateurs actifs avant toute suppression critique
     if (s.includes('ROLE = \'ADMIN\' AND IS_ACTIVE = 1')) {
       const count = store.user.filter((u) => u.role === 'admin' && u.is_active === 1).length;
       return { cnt: count } as unknown as T;
@@ -1098,6 +1177,7 @@ export const db = {
     }
 
     // SELECT FROM CATEGORY
+    // Simulation SQL : Recherche d'une catégorie par identifiant ou `name_key` avec mapping des alias français
     if (s.includes('FROM CATEGORY') || s.includes('FROM CATEGORIES')) {
       const [p1, p2] = params;
       const target = p1 !== undefined ? String(p1).toLowerCase() : '';
@@ -1159,6 +1239,7 @@ export const db = {
     }
 
     // USERS
+    // Simulation SQL : Liste complète des comptes (Parent, Utilisateur, Enfant) normalisée pour `sqlite-bridge.ts`
     if (s.includes('FROM USER') || s.includes('FROM UTILISATEURS')) {
       return store.user.map((u) => ({
         ...u,
@@ -1179,22 +1260,27 @@ export const db = {
     }
 
     // FAMILY TABLES
+    // Simulation SQL : Lecture des réserves familiales alimentant `(admin)/dashboard.tsx` et `(admin)/enfants.tsx`
     if (s.includes('FROM FAMILY_FUND')) {
       return store.family_fund as unknown as T[];
     }
 
+    // Simulation SQL : Lecture des allocations Parent -> Enfant alimentant `(admin)/enfants.tsx` et `(admin)/historique.tsx`
     if (s.includes('FROM FAMILY_ALLOCATION')) {
       return store.family_allocation as unknown as T[];
     }
 
+    // Simulation SQL : Lecture des demandes d'argent des Enfants
     if (s.includes('FROM MONEY_REQUEST')) {
       return store.money_request as unknown as T[];
     }
 
+    // Simulation SQL : Lecture des budgets familiaux périodiques alimentant `(admin)/budget-analyses.tsx`
     if (s.includes('FROM FAMILY_BUDGET')) {
       return store.family_budget as unknown as T[];
     }
 
+    // Simulation SQL : Lecture de l'historique des notifications pour `notifications.tsx` et la pastille d'accueil
     if (s.includes('FROM NOTIFICATION')) {
       return store.notification as unknown as T[];
     }

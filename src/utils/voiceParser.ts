@@ -1,25 +1,37 @@
 /**
  * FICHIER : src/utils/voiceParser.ts
  * IDENTIFIANT INVENTAIRE : FICHIER-055-VOICE-PARSER
- * MODULE : Moteur de Classification NLP et d'Extraction Sémantique (Dialecte Tunisien & Arabe)
+ * MODULE : Moteur de Classification NLP et d'Extraction Sémantique (Dialecte Tunisien, Arabe, Français, Anglais)
  *
- * MISSION DU MODULE :
- * Parser des phrases vocales ou écrites en dialecte tunisien, arabe ou français pour générer
- * une transaction financière structurée et rigoureuse :
- * 1. Conversion obligatoire vers l'alphabet arabe : toute transcription s'écrit 100 % en lettres arabes.
- * 2. Détection du type : Achat (courses/articles), Dépense (factures/services), Allocation (argent de poche).
- * 3. Extraction précise du montant en Dinars Tunisiens (numéraux arabes, vocabulaire dialectal : ألفين، زوز، آلاف).
- * 4. Détection intelligente de l'enfant bénéficiaire selon le rôle de l'utilisateur :
- *    - Si Parent avec prénom d'enfant : allocation affectée directement à l'enfant.
- *    - Si Parent sans prénom : si 1 enfant, sélection automatique ; si plusieurs enfants, demande à choisir dans la liste.
- *    - Si Utilisateur normal (sans famille) : dépense simple classée en catégorie « Enfant » sans allocation.
- * 5. Classification sémantique via le référentiel centralisé `src/constants/categoryKeywords.ts`.
- * 6. Signalement d'incertitude « à confirmer » si la catégorie n'est pas certaine à 100 %.
+ * MISSION DU FICHIER :
+ *   Analyser des phrases vocales ou saisies librement en dialecte tunisien (Derja / Arabizi),
+ *   en arabe standard, en français ou en anglais afin de produire une transaction financière
+ *   structurée et immédiatement exploitable par les formulaires Masrouf :
+ *   1. Détection automatique de la langue dominante et conversion de l'arabizi vers l'alphabet arabe pur.
+ *   2. Détection du type d'opération : Achat (`purchase`), Dépense (`expense`), Allocation (`allocation`) ou Don (`donation`).
+ *   3. Extraction précise du montant en Dinars Tunisiens (numéraux arabes, dialecte : ألفين، زوز، آلاف, ou chiffres).
+ *   4. Détection intelligente de l'enfant bénéficiaire selon le rôle du compte (Parent vs Utilisateur standard).
+ *   5. Extraction du magasin, du libellé nettoyé du produit/dépense et de la date relative (aujourd'hui, hier, avant-hier).
+ *   6. Classification sémantique via `src/constants/categoryKeywords.ts` avec indicateur d'incertitude.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Alimenta directement la saisie vocale / texte intelligent (`VoiceModal`, écran d'ajout rapide)
+ *   pour pré-remplir automatiquement le formulaire d'achat, de dépense, d'allocation enfant ou de don caritatif
+ *   sans que l'utilisateur ait à remplir chaque champ manuellement.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT INTERFACE :
+ *   - Affiche la transcription propre dans l'alphabet de la langue parlée (100 % lettres arabes si Derja/Arabe).
+ *   - Pré-sélectionne l'onglet/type de transaction, le montant en DT, la catégorie, le magasin, la date et l'enfant.
+ *   - Affiche un badge « à confirmer » si `isUncertainCategory` est vrai, ou un sélecteur d'enfant si `needsChildSelection` est vrai.
+ *
+ * LIBRAIRIES ET MODULES UTILISÉS :
+ *   - `@/constants/categoryKeywords` (`matchCategoryFromText`) : moteur de correspondance sémantique vers les catégories.
+ *   - `@/state/types` (`Category`, `ParsedVoiceTransaction`, `User`) : types des catégories, profils enfants et structure retournée.
  */
 
-// Importation du référentiel centralisé de mots-clés et fonction d'appariement
+// `matchCategoryFromText` : compare la phrase nettoyée au dictionnaire multilingue de mots-clés pour déduire la catégorie la plus probable et son score de confiance affiché dans l'aperçu vocal
 import { matchCategoryFromText } from '@/constants/categoryKeywords';
-// Importation des types métier
+// Types métier : `Category` (catégories disponibles), `User` (enfants du foyer), `ParsedVoiceTransaction` (structure pré-remplissant le formulaire vocal à l'écran)
 import type { Category, ParsedVoiceTransaction, User } from '@/state/types';
 
 /**
@@ -38,12 +50,12 @@ const ARABIZI_VOCABULARY: Array<[RegExp, string]> = [
 
   // Produits alimentaires et courses
   [/\b7lib\b/gi, 'حليب'],
-  [/\bkhobz\b/gi, 'خبز'],
+  [/\b(?:khobz|5obz)\b/gi, 'خبز'],
   [/\bma2?\b/gi, 'ماء'],
   [/\bl7am\b/gi, 'لحم'],
   [/\bdjej\b/gi, 'دجاج'],
   [/\b7out\b/gi, 'حوت'],
-  [/\bkhodhra\b/gi, 'خضرة'],
+  [/\b(?:khodhra|5odhra)\b/gi, 'خضرة'],
   [/\bghalla\b/gi, 'غلة'],
   [/\bjben\b/gi, 'جبن'],
   [/\bzit\b/gi, 'زيت'],
@@ -58,6 +70,7 @@ const ARABIZI_VOCABULARY: Array<[RegExp, string]> = [
   // Dépenses fixes et factures
   [/\bfatoura\b/gi, 'فاتورة'],
   [/\bfatouret\b/gi, 'فاتورة'],
+  [/\b5allast\b/gi, 'خلصت'],
   [/\bdhaw\b/gi, 'الضو'],
   [/\bsteg\b/gi, 'الستاغ'],
   [/\bsonede\b/gi, 'الصوناد'],
@@ -93,12 +106,17 @@ const ARABIZI_VOCABULARY: Array<[RegExp, string]> = [
 
 /**
  * MISSION DE LA FONCTION : detectLanguage
- * Détecte automatiquement la langue dominante d'une phrase textuelle ou vocale :
- * - 'ar' : Arabe standard ou dialecte tunisien (présence de caractères arabes ou vocabulaire arabizi).
- * - 'en' : Anglais (mots grammaticaux et vocabulaire anglophone).
- * - 'fr' : Français (par défaut ou termes francophones).
+ *   Détecte automatiquement la langue dominante d'une phrase textuelle ou vocale :
+ *   - `'ar'` : Arabe standard ou dialecte tunisien (présence de caractères arabes ou vocabulaire arabizi).
+ *   - `'en'` : Anglais (mots grammaticaux et vocabulaire anglophone).
+ *   - `'fr'` : Français (par défaut ou termes francophones).
+ *
+ * RÔLE DANS L'APPLICATION :
+ *   Oriente les règles d'extraction de libellé et décide s'il faut convertir la transcription
+ *   vers l'alphabet arabe pur via `toArabicScript`.
  */
 export function detectLanguage(text: string): 'ar' | 'fr' | 'en' {
+  // Chaîne vide : repli par défaut vers le français
   if (!text || !text.trim()) return 'fr';
   const trimmed = text.trim();
 
@@ -109,19 +127,19 @@ export function detectLanguage(text: string): 'ar' | 'fr' | 'en' {
 
   const lower = trimmed.toLowerCase();
 
-  // 2. Détection de termes arabizi tunisiens typiques
+  // 2. Détection de termes arabizi tunisiens typiques (correspondance par mot entier pour éviter les faux positifs FR/EN)
   const arabiziIndicators = [
-    'chrit', 'chrina', 'khallast', 'dfa3t', '9assit', 'a3tit', 'madit',
-    '7lib', 'khobz', 'l7am', 'djej', '7out', 'khodhra', 'ghalla', 'jben',
+    'chrit', 'chrina', 'khallast', '5allast', 'dfa3t', '9assit', 'a3tit', 'madit',
+    '7lib', 'khobz', '5obz', 'l7am', 'djej', '7out', 'khodhra', '5odhra', 'ghalla', 'jben',
     'zit', 'skar', '9ahwa', 'tmate', 'tmatem', '9adhya', 'kosksi', 'yaghort',
     '3dham', 'fatoura', 'fatouret', 'dhaw', 'steg', 'sonede', 'flous',
     'masrouf', 'alfin', 'elfin', 'alaf', 'dnanir', 'dinarat', 'zouz'
   ];
-  if (arabiziIndicators.some((word) => new RegExp(`\\b${word}\\b`, 'i').test(lower) || lower.includes(word))) {
+  if (arabiziIndicators.some((word) => new RegExp(`\\b${word}\\b`, 'i').test(lower))) {
     return 'ar';
   }
 
-  // 3. Détection de mots anglais fréquents
+  // 3. Détection de mots anglais fréquents (score pondéré par nombre de correspondances)
   const englishWords = [
     'i', 'bought', 'buy', 'purchased', 'purchase', 'spent', 'spend', 'paid', 'pay',
     'groceries', 'grocery', 'supermarket', 'market', 'pharmacy', 'yesterday', 'today',
@@ -156,45 +174,75 @@ export function detectLanguage(text: string): 'ar' | 'fr' | 'en' {
     }
   }
 
+  // L'anglais l'emporte uniquement s'il obtient strictement plus d'occurrences que le français
   if (englishScore > frenchScore && englishScore > 0) {
     return 'en';
   }
 
+  // Repli par défaut sur le français
   return 'fr';
 }
 
 /**
+ * Normalise les chiffres arabes orientaux (٠-٩) et persans (۰-۹) en chiffres ASCII (0-9).
+ */
+export function normalizeDigits(text: string): string {
+  if (!text) return '';
+  return text
+    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
+    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+}
+
+// Préfixes numériques et unités qui ne doivent JAMAIS être transformés de chiffres en lettres arabizi
+const NUMERIC_OR_UNIT_TOKEN_RE = /^\d+(?:[.,]\d+)?(?:dt|tnd|dinars?|dinar|millimes?|kg|g|l|ml|pcs?|pc|%)?$/i;
+const ISO_DATE_TOKEN_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/**
  * MISSION DE LA FONCTION : toArabicScript
- * Convertit automatiquement une chaîne de caractères en alphabet arabe pur.
- * CE QU'ELLE FAIT :
- * Remplace les mots tunisiens latinisés par leur écriture arabe et substitue les chiffres arabizi.
- * CE QU'ELLE AFFICHE :
- * Une chaîne de texte 100 % en caractères arabes pour les transcriptions orales.
+ * Convertit automatiquement une chaîne de caractères en alphabet arabe pur,
+ * tout en préservant strictement les montants numériques (15, 20, 150, 2.500, 15dt, etc.).
  */
 export function toArabicScript(text: string): string {
   // Sécurité si texte vide
   if (!text || !text.trim()) return '';
 
-  let converted = text.trim();
+  let converted = normalizeDigits(text.trim());
 
   // 1. Remplacement prioritaire du lexique économique et dialectal
   for (const [pattern, arabicWord] of ARABIZI_VOCABULARY) {
     converted = converted.replace(pattern, arabicWord);
   }
 
-  // 2. Remplacement des caractères arabizi résiduels
-  converted = converted
-    .replace(/\bch\b/gi, 'ش')
-    .replace(/ch/gi, 'ش')
-    .replace(/kh/gi, 'خ')
-    .replace(/gh/gi, 'غ')
-    .replace(/th/gi, 'ث')
-    .replace(/3/g, 'ع')
-    .replace(/7/g, 'ح')
-    .replace(/9/g, 'ق')
-    .replace(/5/g, 'خ');
+  // Convertit la préposition arabizi « b » placée devant un montant (« b 15 » -> « بـ 15 »)
+  converted = converted.replace(/(?:^|\s)b-?(?=\s*\d)/gi, (m) => (m.startsWith(' ') ? ' بـ ' : 'بـ '));
 
-  return converted;
+  // 2. Remplacement des caractères arabizi UNIQUEMENT dans les mots alphabétiques (jamais dans les nombres)
+  const parts = converted.split(/(\s+)/);
+  converted = parts
+    .map((token) => {
+      if (!token || /^\s+$/.test(token)) return token;
+      // Préserver strictement tout nombre, date ISO ou nombre suivi d'une unité (ex: 15, 20, 150, 15dt, 3kg)
+      if (NUMERIC_OR_UNIT_TOKEN_RE.test(token) || ISO_DATE_TOKEN_RE.test(token)) {
+        return token;
+      }
+      // Ne transformer 3/7/9/5 en lettres arabes que si le jeton contient au moins une lettre latine (vrai mot arabizi)
+      if (!/[a-zA-Z]/.test(token)) {
+        return token;
+      }
+      return token
+        .replace(/\bch\b/gi, 'ش')
+        .replace(/ch/gi, 'ش')
+        .replace(/kh/gi, 'خ')
+        .replace(/gh/gi, 'غ')
+        .replace(/th/gi, 'ث')
+        .replace(/3/g, 'ع')
+        .replace(/7/g, 'ح')
+        .replace(/9/g, 'ق')
+        .replace(/5/g, 'خ');
+    })
+    .join('');
+
+  return converted.replace(/\s{2,}/g, ' ').trim();
 }
 
 /**
@@ -204,13 +252,13 @@ export function toArabicScript(text: string): string {
  * { amount: number, hasAmount: boolean, matchedText: string }
  */
 export function extractAmount(text: string): { amount: number; hasAmount: boolean; matchedText: string } {
-  const lower = text.toLowerCase();
+  const lower = normalizeDigits(text).toLowerCase();
 
   // 1. Expressions spécifiques à la Derja tunisienne
   if (lower.includes('ألفين') || lower.includes('الفين')) {
     return { amount: 2.0, hasAmount: true, matchedText: 'ألفين' };
   }
-  if (lower.includes('زوز دينارات') || lower.includes('زوز دنانير') || lower.includes('دينارين')) {
+  if (lower.includes('زوز دينارات') || lower.includes('زوز دنانير') || lower.includes('دينارين') || lower.includes('ديناران')) {
     return { amount: 2.0, hasAmount: true, matchedText: 'دينارين' };
   }
   if (lower.includes('دينار واحد') || lower.includes('دينار برك')) {
@@ -218,6 +266,13 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
   }
   if (lower.includes('نصف دينار') || lower.includes('خمسمائة مليم') || lower.includes('500 مليم')) {
     return { amount: 0.5, hasAmount: true, matchedText: 'نصف دينار' };
+  }
+
+  // Millimes explicites (ex: 1500 مليم -> 1.500 DT)
+  const millimesMatch = lower.match(/(\d+)\s*(?:مليم|millimes?)/);
+  if (millimesMatch) {
+    const val = parseInt(millimesMatch[1], 10) / 1000;
+    if (val > 0) return { amount: val, hasAmount: true, matchedText: millimesMatch[0] };
   }
 
   // 2. Formules dialectales avec "آلاف" (ex: 5 آلاف = 5 DT, 20 ألف = 20 DT, 10 الاف = 10 DT)
@@ -229,6 +284,8 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
 
   // 3. Mots numéraux arabes
   const arabicNumbers: Record<string, number> = {
+    'ثلاثة آلاف': 3.0, 'اربعة آلاف': 4.0, 'أربعة آلاف': 4.0, 'خمسة آلاف': 5.0,
+    'ستة آلاف': 6.0, 'سبعة آلاف': 7.0, 'ثمانية آلاف': 8.0, 'تسعة آلاف': 9.0, 'عشرة آلاف': 10.0,
     'ثلاثة دنانير': 3.0,
     'أربعة دنانير': 4.0,
     'اربعة دنانير': 4.0,
@@ -238,15 +295,26 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     'ثمانية دنانير': 8.0,
     'تسعة دنانير': 9.0,
     'عشرة دنانير': 10.0,
+    'أحد عشر دينار': 11.0,
+    'اثنا عشر دينار': 12.0,
     'خمسطاش دينار': 15.0,
     'خمسة عشر دينار': 15.0,
     'عشرين دينار': 20.0,
+    'خمسة وعشرين دينار': 25.0,
     'ثلاثين دينار': 30.0,
     'أربعين دينار': 40.0,
     'اربعين دينار': 40.0,
     'خمسين دينار': 50.0,
+    'ستين دينار': 60.0,
+    'سبعين دينار': 70.0,
+    'ثمانين دينار': 80.0,
+    'تسعين دينار': 90.0,
     'مائة دينار': 100.0,
     'مية دينار': 100.0,
+    'مائة وخمسين دينار': 150.0,
+    'مية وخمسين دينار': 150.0,
+    'ميتين دينار': 200.0,
+    'مائتين دينار': 200.0,
   };
 
   for (const [phrase, val] of Object.entries(arabicNumbers)) {
@@ -262,13 +330,19 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     'trois dinars': 3.0, 'three dinars': 3.0,
     'quatre dinars': 4.0, 'four dinars': 4.0,
     'cinq dinars': 5.0, 'five dinars': 5.0,
+    'six dinars': 6.0, 'sept dinars': 7.0, 'seven dinars': 7.0,
+    'huit dinars': 8.0, 'eight dinars': 8.0, 'neuf dinars': 9.0, 'nine dinars': 9.0,
     'dix dinars': 10.0, 'ten dinars': 10.0,
+    'douze dinars': 12.0, 'twelve dinars': 12.0,
     'quinze dinars': 15.0, 'fifteen dinars': 15.0,
     'vingt dinars': 20.0, 'twenty dinars': 20.0,
+    'vingt-cinq dinars': 25.0, 'vingt cinq dinars': 25.0, 'twenty-five dinars': 25.0, 'twenty five dinars': 25.0,
     'trente dinars': 30.0, 'thirty dinars': 30.0,
     'quarante dinars': 40.0, 'forty dinars': 40.0,
     'cinquante dinars': 50.0, 'fifty dinars': 50.0,
     'cent dinars': 100.0, 'one hundred dinars': 100.0,
+    'cent cinquante dinars': 150.0, 'one hundred fifty dinars': 150.0,
+    'deux cents dinars': 200.0, 'two hundred dinars': 200.0,
   };
 
   for (const [phrase, val] of Object.entries(westernNumbers)) {
@@ -288,8 +362,8 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     }
   }
 
-  // 6. Détection de chiffre isolé s'il est précédé d'un terme financier ou suivi d'un mot
-  const regexStandaloneNum = /(?:pour|de|prix|b-|b|\$|à|a)\s*(\d+(?:[.,]\d+)?)/i;
+  // 6. Détection de chiffre précédé d'un terme financier / préposition (« pour 15 », « b 20 », « بـ 150 », etc.)
+  const regexStandaloneNum = /(?:pour|de|en|for|at|cost|paid|spent|prix|price|b-|b\s+|بـ\s*|ب\s+|\$|à|a)\s*(\d+(?:[.,]\d+)?)/i;
   const standaloneMatch = lower.match(regexStandaloneNum);
   if (standaloneMatch) {
     const rawVal = parseFloat(standaloneMatch[1].replace(',', '.'));
@@ -298,21 +372,39 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     }
   }
 
+  // 7. Repli : nombre isolé dans la phrase dictée (en excluant les dates ISO et quantités physiques explicites)
+  const strippedNonAmounts = lower
+    .replace(/\b\d{4}-\d{2}-\d{2}\b/g, ' ')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(?:kg|g|l|ml|pcs?|pièces?|litres?|km|m)\b/gi, ' ');
+  const bareMatch = strippedNonAmounts.match(/(?:^|\s)(\d+(?:[.,]\d+)?)(?=\s|$)/);
+  if (bareMatch) {
+    const rawVal = parseFloat(bareMatch[1].replace(',', '.'));
+    if (!isNaN(rawVal) && rawVal > 0) {
+      return { amount: rawVal, hasAmount: true, matchedText: bareMatch[1] };
+    }
+  }
+
+  // Aucun montant valide reconnu dans la phrase
   return { amount: 0, hasAmount: false, matchedText: '' };
 }
 
 /**
  * MISSION DE LA FONCTION : extractStore
- * Tente d'extraire le magasin ou commerce mentionné dans la phrase.
+ *   Tente d'extraire le magasin ou commerce mentionné dans la phrase (FR, AR, EN).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Pré-remplit le champ "Magasin / Enseigne" lorsque l'opération détectée est un achat (`purchase`).
  */
 export function extractStore(text: string): string {
   const lower = text.toLowerCase();
+  // Détection des grandes enseignes et commerces de proximité en arabe, français ou anglais
   if (lower.includes('مونوبري') || lower.includes('monoprix')) return 'Monoprix';
   if (lower.includes('كارفور') || lower.includes('carrefour')) return 'Carrefour';
   if (lower.includes('مغازة') || lower.includes('magasin')) return 'Magasin Général';
   if (lower.includes('صيدلية') || lower.includes('pharmacie') || lower.includes('pharmacy')) return 'Pharmacie';
   if (lower.includes('عطار') || lower.includes('epicerie') || lower.includes('grocery')) return 'Épicerie du quartier';
   if (lower.includes('سوق') || lower.includes('marche') || lower.includes('market')) return 'Marché central';
+  // Libellé générique si aucune enseigne connue n'a été mentionnée
   return 'Commerce';
 }
 
@@ -330,16 +422,16 @@ export function extractPurchaseName(
 ): string {
   if (!text || !text.trim()) return '';
 
-  let cleaned = text.trim();
+  let cleaned = normalizeDigits(text.trim());
 
   // 1. Suppression du montant textuel détecté s'il est fourni
   if (matchedAmountText && matchedAmountText.trim()) {
-    cleaned = cleaned.replace(matchedAmountText, ' ');
+    cleaned = cleaned.replace(normalizeDigits(matchedAmountText), ' ');
   }
 
   // Suppression des devises et chiffres résiduels (ex: "pour 45 dinars", "b- 2 dinars", "20 DT", etc.)
   cleaned = cleaned
-    .replace(/(?:pour|à|a|de|for|at|b-|بـ|ب)\s*\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)?/gi, ' ')
+    .replace(/(?:pour|à|a|de|for|at|b-|بـ\s*|ب\s+)\s*\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)?/gi, ' ')
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)\b/gi, ' ')
     .replace(/\b(?:ألفين|الفين|زوز|آلاف|الاف)\b/gi, ' ');
 
@@ -392,7 +484,11 @@ export function extractPurchaseName(
 
 /**
  * MISSION DE LA FONCTION : extractExpenseName
- * Extrait le libellé d'une dépense directe (ex: facture, transport, soin).
+ *   Extrait le libellé propre d'une dépense directe (ex: facture, transport, soin)
+ *   en retirant le montant et les verbes de paiement selon la langue détectée.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ *   Pré-remplit le titre de la dépense dans le formulaire de confirmation vocale.
  */
 export function extractExpenseName(
   text: string,
@@ -400,19 +496,24 @@ export function extractExpenseName(
   matchedAmountText?: string,
   defaultName?: string
 ): string {
+  // Si la phrase est vide, bascule sur le nom de catégorie ou "Dépense"
   if (!text || !text.trim()) return defaultName || 'Dépense';
-  let cleaned = text.trim();
+  let cleaned = normalizeDigits(text.trim());
+  // Retire le fragment numérique déjà extrait
   if (matchedAmountText && matchedAmountText.trim()) {
-    cleaned = cleaned.replace(matchedAmountText, ' ');
+    cleaned = cleaned.replace(normalizeDigits(matchedAmountText), ' ');
   }
+  // Supprime les montants et unités monétaires résiduels
   cleaned = cleaned
-    .replace(/(?:pour|à|a|de|for|at|b-|بـ|ب)\s*\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)?/gi, ' ')
+    .replace(/(?:pour|à|a|de|for|at|b-|بـ\s*|ب\s+)\s*\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)?/gi, ' ')
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)\b/gi, ' ');
 
+  // Nettoyage spécifique pour l'arabe (verbes دفعت / خلصت / قصيت)
   if (lang === 'ar') {
     cleaned = cleaned.replace(/\b(?:دفعت|خلصت|قصيت)\b/g, ' ').trim();
     return cleaned || defaultName || 'دفع مصاريف';
   }
+  // Nettoyage spécifique pour l'anglais
   if (lang === 'en') {
     cleaned = cleaned
       .replace(/\b(?:i\s+paid|i\s+spent|paid|spent|pay)\b/gi, ' ')
@@ -421,11 +522,13 @@ export function extractExpenseName(
     if (!cleaned) return defaultName || 'Expense';
     return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
   }
+  // Nettoyage par défaut pour le français
   cleaned = cleaned
     .replace(/\b(?:j'ai\s+payé|j'ai\s+paye|j'ai\s+reglé|j'ai\s+regle|payé|paye|reglé|regle)\b/gi, ' ')
     .replace(/^\s*(?:la|le|les|l'|un|une|de|du|des)\s+/gi, '')
     .trim();
   if (!cleaned) return defaultName || 'Dépense';
+  // Met la première lettre en majuscule pour un rendu soigné
   return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
 }
 
@@ -451,16 +554,17 @@ export function parseVoiceInput(
   rawText: string,
   categories: Category[],
   children: User[] = [],
-  isParentAccount: boolean = true
+  isParentAccount: boolean = false
 ): ParsedVoiceTransaction & { hasAmount: boolean } {
+  const normalizedInput = normalizeDigits(rawText);
   // 1. Détection de la langue de saisie (Français, Arabe ou Anglais)
-  const lang = detectLanguage(rawText);
+  const lang = detectLanguage(normalizedInput);
 
   // 2. Retranscription dans les lettres de cette langue :
-  // Si Arabe ou Derja tunisienne : retranscription normalisée 100% en lettres arabes
+  // Si Arabe ou Derja tunisienne : retranscription normalisée en lettres arabes sans corrompre les nombres
   // Si Français ou Anglais : conservation intégrale de l'alphabet latin de la langue parlée
-  const formattedTranscript = lang === 'ar' ? toArabicScript(rawText) : rawText.trim();
-  const lowerCombined = `${rawText} ${formattedTranscript}`.toLowerCase();
+  const formattedTranscript = lang === 'ar' ? toArabicScript(normalizedInput) : normalizedInput.trim();
+  const lowerCombined = `${normalizedInput} ${formattedTranscript}`.toLowerCase();
 
   // 3. Détection d'un don de bienfaisance / charité (type 'donation')
   const isCharityDonation =
@@ -522,21 +626,26 @@ export function parseVoiceInput(
   } else if (isParentAccount && mentionsChildDonation) {
     // CAS PARENT : Gestion des allocations familiales
     if (matchedChild) {
+      // Prénom d'enfant reconnu explicitement dans la phrase
       type = 'allocation';
       needsChildSelection = false;
     } else if (children.length === 1) {
+      // Un seul enfant rattaché au foyer : sélection automatique
       matchedChild = children[0];
       type = 'allocation';
       needsChildSelection = false;
     } else if (children.length > 1) {
+      // Plusieurs enfants sans prénom précisé : l'écran demandera de choisir l'enfant
       type = 'allocation';
       needsChildSelection = true;
       matchedChild = undefined;
     } else {
+      // Parent sans enfant enregistré : bascule sur une dépense classique
       type = 'expense';
       needsChildSelection = false;
     }
   } else if (!isParentAccount && mentionsChildDonation) {
+    // Compte utilisateur standard (sans gestion familiale) : reste une dépense ordinaire
     type = 'expense';
     needsChildSelection = false;
   } else {
@@ -597,6 +706,7 @@ export function parseVoiceInput(
     }
   }
 
+  // Repli sur la première catégorie disponible si aucun appariement n'a abouti
   if (!finalCategory) {
     finalCategory = categories[0];
   }
@@ -618,6 +728,7 @@ export function parseVoiceInput(
     type = 'purchase';
   }
 
+  // Indique à l'UI si un badge « à confirmer » doit être affiché sur la catégorie devinée
   const isUncertain = matchResult.isUncertain;
 
   // 8. Extraction du magasin et des détails pour un achat
@@ -628,18 +739,21 @@ export function parseVoiceInput(
   // 9. Libellé de la transaction : le nom de l'achat doit obligatoirement être écrit dans son libellé
   let label = formattedTranscript || rawText;
   if (type === 'allocation') {
+    // Libellé localisé pour une allocation d'argent de poche
     if (matchedChild) {
       label = lang === 'ar' ? `مصروف إلى ${matchedChild.name}` : lang === 'en' ? `Allowance to ${matchedChild.name}` : `Allocation à ${matchedChild.name}`;
     } else {
       label = lang === 'ar' ? 'مصروف للأبناء' : lang === 'en' ? 'Allowance for child' : 'Allocation pour enfant';
     }
   } else if (type === 'donation') {
+    // Libellé localisé pour un don caritatif
     label = lang === 'ar' ? 'تبرع وصدقة' : lang === 'en' ? 'Donation & Charity' : 'Don & Charité';
   } else if (type === 'purchase') {
     // EXTRACTION PRÉCISE DU NOM DE L'ACHAT DANS LE LIBELLÉ
     const purchaseName = extractPurchaseName(formattedTranscript, lang, amountResult.matchedText, store);
     label = purchaseName;
   } else if (type === 'expense') {
+    // Extraction nettoyée du titre de la dépense directe
     const expenseName = extractExpenseName(formattedTranscript, lang, amountResult.matchedText, finalCategory?.name);
     label = expenseName;
   }
@@ -651,8 +765,10 @@ export function parseVoiceInput(
   } else if (lowerCombined.includes('hier') || lowerCombined.includes('البارح') || lowerCombined.includes('yesterday')) {
     dateObj.setDate(dateObj.getDate() - 1);
   }
+  // Format ISO YYYY-MM-DD attendu par la base SQLite et les champs de date
   const dateStr = dateObj.toISOString().slice(0, 10);
 
+  // Objet complet pré-remplissant la modale de validation vocale affichée à l'écran
   return {
     type,
     title: label,

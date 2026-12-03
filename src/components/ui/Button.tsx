@@ -6,8 +6,8 @@
  * MISSION DU FICHIER :
  * Fournir le composant de bouton universel de Masrouf, utilisé pour toutes les actions interactives :
  * - Gère 3 variantes sémantiques distinctes :
- *   1. `primary` (par défaut) : fond vert forêt (#102B27 / #1C5143), texte blanc en gras.
- *   2. `secondary` : fond vert menthe douce (#D9F0E4), texte vert foncé contrasté.
+ *   1. `primary` (par défaut) : fond vert forêt/émeraude (`colors.deepGreen` #2E7D43), texte blanc en gras.
+ *   2. `secondary` : fond vert menthe douce (`colors.mint` #D9EEDD), texte vert foncé (`colors.forest`) contrasté.
  *   3. `danger` : fond rouge corail (#DC7770), texte blanc (pour les actions destructives ou la déconnexion).
  * - Intègre la gestion native de l'animation de chargement (`loading`) avec le composant natif `ActivityIndicator`.
  * - Gère l'état désactivé (`disabled`) avec une atténuation d'opacité à 50% et blocage des clics.
@@ -21,11 +21,18 @@
  * - Un texte parfaitement centré en graisse semi-bold (taille 15px).
  * - Un retour visuel tactile au toucher (atténuation d'opacité à 85% lors du clic).
  * - Si `loading = true` : le texte est remplacé par un spinner animé blanc ou vert.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : définition du composant fonctionnel JSX `Button`.
+ * - `react-native` (`Pressable`, `ActivityIndicator`, `Text`, `StyleSheet`) : surface tactile avec état `pressed`, spinner d'attente animé, libellé centré mono-ligne et feuille de styles native.
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs des variantes (`green`, `coral`, `mint`, `white`) et arrondi `radius.control`.
  */
 
+// Noyau React : permet de déclarer le composant fonctionnel JSX Button
 import React from 'react';
+// Primitives React Native : Pressable gère le toucher et l'état pressé, ActivityIndicator affiche le spinner si loading=true, Text affiche le libellé, StyleSheet compile les styles
 import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-// Constantes de thème (couleurs vert forêt, menthe, corail et arrondis)
+// Constantes de thème : couleurs des variantes (green, coral, mint, white) et arrondi standard des contrôles (radius.control)
 import { colors, radius } from '@/constants/theme';
 
 /**
@@ -37,10 +44,15 @@ type Variant = 'primary' | 'secondary' | 'danger';
  * Propriétés attendues par le composant Button.
  */
 interface Props {
+  /** Texte d'action affiché au centre du bouton (ajusté automatiquement sur une ligne) */
   label: string;
+  /** Fonction exécutée lorsque l'utilisateur appuie sur le bouton actif */
   onPress: () => void;
+  /** Variante sémantique et chromatique : 'primary' (vert), 'secondary' (menthe) ou 'danger' (corail) */
   variant?: Variant;
+  /** Désactive les clics et atténue l'opacité du bouton à 50% */
   disabled?: boolean;
+  /** Remplace le texte par un spinner animé ActivityIndicator et bloque les clics multiples */
   loading?: boolean;
 }
 
@@ -76,7 +88,7 @@ export function Button({
   const fg = variant === 'secondary' ? colors.green : colors.white;
 
   return (
-    // Primitive Pressable native avec retour visuel d'opacité
+    // Primitive Pressable native avec rôle d'accessibilité bouton, état désactivé et retour visuel d'opacité (0.5 inactif, 0.85 pressé)
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !!off }}
@@ -87,10 +99,11 @@ export function Button({
         { backgroundColor: bg, opacity: off ? 0.5 : pressed ? 0.85 : 1 },
       ]}
     >
-      {/* Si l'action est en cours de traitement, affiche le spinner d'attente à la place du texte */}
+      {/* Si l'action est en cours de traitement, affiche le spinner d'attente coloré (fg) à la place du texte */}
       {loading ? (
         <ActivityIndicator color={fg} />
       ) : (
+        /* Libellé centré forcé sur une seule ligne avec réduction automatique de police si le texte traduit est long */
         <Text
           style={[styles.label, { color: fg }]}
           numberOfLines={1}
@@ -105,7 +118,7 @@ export function Button({
 
 // Feuilles de styles StyleSheet compilées en C++ natif
 const styles = StyleSheet.create({
-  // Style de base du conteneur de bouton
+  // Conteneur rectangulaire du bouton : hauteur minimale confortable de 52px, coins arrondis (radius.control) et centrage du contenu
   base: {
     minHeight: 52,
     borderRadius: radius.control,
@@ -113,7 +126,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     paddingHorizontal: 16,
   },
-  // Typographie du libellé d'action
+  // Typographie du libellé d'action : 15px, semi-bold 600, aligné au centre
   label: {
     fontSize: 15,
     fontWeight: '600',

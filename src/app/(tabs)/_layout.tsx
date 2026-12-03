@@ -20,9 +20,15 @@
  *   une surface d'affichage précieuse en bas de l'écran du smartphone pour voir plus de données.
  * - La navigation entre ces 5 écrans est accessible à tout moment en ouvrant le tiroir latéral (`SideDrawer`).
  * - Masque les barres de titre grises natives du système (`headerShown: false`).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`Tabs`) : conteneur de navigation par onglets virtuels (maintient les 5 écrans montés en mémoire).
+ * - `react` (`React`) : moteur JSX déclarant la structure des 5 onglets enfants.
  */
 
+// Conteneur Tabs d'Expo Router : gère la commutation instantanée entre les 5 écrans principaux tout en masquant la barre basse native
 import { Tabs } from 'expo-router';
+// Bibliothèque React nécessaire pour décrire l'arbre JSX de navigation
 import React from 'react';
 
 /**
@@ -37,7 +43,7 @@ import React from 'react';
  */
 export default function TabsLayout() {
   return (
-    // Composant Tabs fourni par Expo Router
+    // Navigateur par onglets Expo Router sans barre inférieure visible (remplacée à l'écran par AppHeader + SideDrawer)
     <Tabs
       screenOptions={{
         // Masquage de l'en-tête natif par défaut pour laisser place à notre composant personnalisé AppHeader

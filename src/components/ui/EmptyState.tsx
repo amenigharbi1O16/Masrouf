@@ -3,6 +3,10 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-055
  * COMPOSANT : EmptyState (Composant d'État Vide Pédagogique)
  *
+ * MISSION DU FICHIER :
+ * Fournir une carte pédagogique réutilisable pour guider l'utilisateur lorsqu'une liste,
+ * une période ou une section métier ne contient encore aucune donnée.
+ *
  * RÔLE DU COMPOSANT :
  * Présenté à l'utilisateur lorsqu'une section, un tableau ou une entité ne contient aucune donnée :
  * - Liste de produits vide dans `produits.tsx`
@@ -10,18 +14,32 @@
  * - Aucun utilisateur trouvé lors d'une recherche admin dans `utilisateurs.tsx`
  * - Aucune période clôturée dans `points.tsx`
  *
- * EFFET VISUEL SUR L'INTERFACE :
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Évite d'afficher un écran vide déroutant en expliquant clairement la situation et en
+ * proposant directement un bouton d'action pour créer le premier élément ou débloquer le parcours.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
  * Grande carte blanche aux coins arrondis (radius hero 24), médaillon circulaire vert menthe doux (56x56)
  * contenant une icône verte IonIcons, titre clair en vert forêt, paragraphe descriptif centré
  * et bouton d'action pleine largeur pour créer la première ressource.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` : définition du composant fonctionnel JSX `EmptyState`.
+ * - `react-native` (`View`, `Text`, `StyleSheet`) : carte blanche centrée, médaillon circulaire, textes et styles natifs.
+ * - `@expo/vector-icons` (`Ionicons`) : rendu de l'icône vectorielle 26px au centre du médaillon (`leaf-outline` par défaut).
+ * - `@/constants/theme` (`colors`, `radius`) : couleurs de la carte (`white`, `mint`, `green`, `forest`, `muted`) et arrondi `radius.hero`.
+ * - `./Button` (`Button`) : bouton d'action principal affiché pleine largeur si `actionLabel` et `onAction` sont fournis.
  */
 
+// Librairie d'icônes vectorielles : affiche le pictogramme vert de 26px dans le médaillon circulaire (ex: 'leaf-outline')
 import { Ionicons } from '@expo/vector-icons';
+// Noyau React : permet de déclarer le composant fonctionnel JSX EmptyState
 import React from 'react';
+// Primitives React Native : View pour la carte blanche et le médaillon rond, Text pour le titre et le détail centrés, StyleSheet pour les styles
 import { StyleSheet, Text, View } from 'react-native';
-// Constantes de thème
+// Constantes de thème : fournit les couleurs de carte/textes (white, mint, green, forest, muted) et le grand arrondi (radius.hero)
 import { colors, radius } from '@/constants/theme';
-// Bouton d'action atomique
+// Bouton d'action atomique : affiche le bouton principal pleine largeur sous la description lorsque l'état vide propose une action
 import { Button } from './Button';
 
 /**
@@ -41,7 +59,15 @@ interface Props {
 }
 
 /**
- * Composant de présentation d'un état vide.
+ * MISSION DU COMPOSANT :
+ * Présenter un état vide accueillant, compréhensible et immédiatement actionnable.
+ *
+ * RÔLE DANS L'APPLICATION :
+ * Compose une carte blanche structurée avec icône thématique, message court et bouton optionnel.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * Un médaillon vert menthe, un titre centré en vert forêt, un texte explicatif optionnel
+ * et, si `actionLabel` + `onAction` existent, un bouton pleine largeur en bas de la carte.
  */
 export function EmptyState({
   icon = 'leaf-outline',
@@ -64,9 +90,10 @@ export function EmptyState({
       {/* Paragraphe explicatif gris ardoise centré */}
       {detail ? <Text style={styles.detail}>{detail}</Text> : null}
 
-      {/* Bouton d'action contextuel occupant toute la largeur si une action est fournie */}
+      {/* Bouton d'action contextuel étiré sur toute la largeur (`alignSelf: 'stretch'`) si libellé et callback sont fournis */}
       {actionLabel && onAction ? (
         <View style={{ alignSelf: 'stretch', marginTop: 8 }}>
+          {/* Bouton principal déclenchant l'action corrective ou de création */}
           <Button label={actionLabel} onPress={onAction} />
         </View>
       ) : null}
@@ -84,7 +111,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  // Médaillon circulaire (56x56) vert menthe douce (#D9F0E4)
+  // Médaillon circulaire (56x56) vert menthe douce (#D9EEDD)
   badge: {
     width: 56,
     height: 56,

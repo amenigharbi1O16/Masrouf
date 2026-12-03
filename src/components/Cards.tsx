@@ -3,27 +3,62 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-042
  * COMPOSANT : Cards (Collection des Cartes Métier de Masrouf)
  *
- * RÔLE DU FICHIER :
- * Fournit les composants graphiques de cartes interactives réutilisées à travers l'application :
- * - `BudgetCard` : Grande carte du tableau de bord affichant le restant à vivre, la jauge et la période.
- * - `CategoryCard` : Carte de catégorie financière épurée affichant l'icône, le nom et le budget alloué.
- * - `TransactionRow` : Ligne compacte de transaction récente (achat avec panier ou dépense directe).
- * - `ExpenseCard` : Carte détaillée de dépense forfaitaire avec icône thématique et montant.
- * - `ProductCard` : Carte de produit d'épicerie avec photo miniature, catégorie, unité et dernier prix.
- * - `InfoRow` : Ligne clé/valeur pour récapitulatifs, fiches d'utilisateurs et écrans de confirmation.
+ * MISSION DU FICHIER :
+ * Regrouper dans un module unique l'ensemble des cartes et lignes visuelles réutilisables
+ * pour présenter les indicateurs budgétaires, catégories, transactions, dépenses, produits et fiches d'informations.
  *
- * IMPACT DANS L'INTERFACE UTILISATEUR :
- * Structure les données financières en blocs lisibles, aérés et cohérents avec la charte Masrouf.
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Utilisé sur l'écran d'accueil, les onglets Produits, Calendrier, Analyses, les écrans Admin parent
+ * et les fiches détaillées afin d'assurer un rendu uniforme, accessible et compatible RTL (FR / EN / AR)
+ * sans dupliquer les styles ni le formatage monétaire.
+ *
+ * RÔLE DU FICHIER :
+ * Fournit les 6 composants graphiques exportés suivants :
+ * - `BudgetCard` : Grande carte vert forêt du tableau de bord (montant restant/dépassement, budget total,
+ *   jauge colorée, somme dépensée, % consommé, plage de dates et bouton optionnel de partitionnement).
+ * - `CategoryCard` : Carte blanche de catégorie affichant icône, nom, allocation en DT et, si fournis,
+ *   les pourcentages `Prévu` vs `Réalisé` (rouge corail en cas de dépassement).
+ * - `TransactionRow` : Ligne compacte de transaction récente (pastille vert menthe avec icône, titre,
+ *   détail et montant à droite ou coche verte de confirmation).
+ * - `ExpenseCard` : Carte de dépense forfaitaire avec icône résolue automatiquement par catégorie, titre,
+ *   détail et montant.
+ * - `ProductCard` : Carte de produit d'épicerie avec vignette `ProductThumb` (48x48), nom et sous-ligne
+ *   « Catégorie · Unité · Dernier prix DT ».
+ * - `InfoRow` : Ligne clé/valeur (en carte blanche ou épurée si `plain = true`) avec coloration sémantique (`danger` / `good`).
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (IMPACT DANS L'INTERFACE UTILISATEUR) :
+ * Structure les données financières en blocs lisibles, aérés et cohérents avec la charte Masrouf
+ * (cartes blanches arrondies sur fond crème, carte maîtresse vert forêt, prise en charge complète LTR/RTL).
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icônes vectorielles dans `BudgetCard`, `CategoryCard`, `TransactionRow` et `ExpenseCard`.
+ * - `react` : construction des 6 composants fonctionnels.
+ * - `react-native` (`Pressable`, `StyleSheet`, `Text`, `TouchableOpacity`, `View`) : cartes tactiles, textes et feuilles de styles.
+ * - `@/constants/theme` (`colors`, `radius`) : palette Masrouf et arrondis standardisés.
+ * - `@/utils/format` (`dt`, `money`, `short`) : formatage des montants en Dinars Tunisiens.
+ * - `@/utils/i18n` (`useTranslation`) : traduction des libellés et gestion bidirectionnelle `isRTL`.
+ * - `@/state/types` (`Product`) : typage des produits passés à `ProductCard`.
+ * - `./ProductThumb` : miniature photo/icône 48x48 affichée dans `ProductCard`.
+ * - `@/utils/categoryIcons` (`getCategoryIcon`) : choix automatique de l'icône adaptée dans `CategoryCard` et `ExpenseCard`.
  */
 
+// Icônes vectorielles Ionicons : affiche l'icône camembert/chevrons dans BudgetCard, l'icône catégorie dans CategoryCard, la coche/sac dans TransactionRow et l'icône dépense dans ExpenseCard
 import { Ionicons } from '@expo/vector-icons';
+// Support React pour la définition JSX des 6 cartes exportées
 import React from 'react';
+// Briques React Native : `Pressable` rend les cartes interactives, `TouchableOpacity` anime le bouton de partitionnement, `View`/`Text`/`StyleSheet` structurent et stylisent chaque carte
 import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+// Charte graphique Masrouf : fournit `colors` (forest, mint, white, coral, gold, green, muted, gray, track, border) et `radius` (card, pill)
 import { colors, radius } from '@/constants/theme';
+// Formateurs monétaires tunisiens : `money` formate avec devise complète (`BudgetCard`), `short` enlève les zéros inutiles (`CategoryCard`), `dt` formate à 3 décimales (`ProductCard`)
 import { dt, money, short } from '@/utils/format';
+// Hook de traduction : fournit `t` pour les libellés de `BudgetCard` et `isRTL` pour inverser l'alignement horizontal en arabe dans les 6 composants
 import { useTranslation } from '@/utils/i18n';
+// Type TypeScript d'un produit : décrit les propriétés (`name`, `photo`, etc.) affichées par `ProductCard`
 import type { Product } from '@/state/types';
+// Composant miniature produit : affiche dans `ProductCard` un carré 48x48 contenant la photo enregistrée ou une icône vert menthe par défaut
 import { ProductThumb } from './ProductThumb';
+// Résolveur d'icônes par catégorie : choisit automatiquement l'icône Ionicons adaptée au nom de catégorie dans `CategoryCard` et `ExpenseCard`
 import { getCategoryIcon } from '@/utils/categoryIcons';
 
 /** Style de base réutilisé pour donner un fond blanc et des coins arrondis à toutes les cartes */
@@ -33,11 +68,14 @@ const card = { backgroundColor: colors.white, borderRadius: radius.card } as con
  * 🎯 COMPOSANT : BudgetCard
  * 📌 Mission : Carte principale de l'écran d'accueil présentant le résumé du budget du mois.
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - Le grand chiffre du montant restant (ex: 450,00 DT) ou le dépassement en rouge.
- *    - Le montant total alloué pour le mois.
- *    - Une barre de progression colorée (Verte si tout va bien, Jaune si >= 80%, Corail si dépassé).
- *    - Le montant déjà dépensé et le pourcentage consommé (ex: "75% consommé").
- *    - La période concernée (ex: "1 Nov 2026 - 30 Nov 2026").
+ *    - Une grande carte vert forêt (`colors.forest`) aux coins arrondis.
+ *    - En haut : le surtitre « Reste à dépenser » ou « Dépassement de budget » en vert menthe.
+ *    - Le grand chiffre blanc (34px) du montant restant (`available`) ou du dépassement (`over`), formaté via `money(...)`.
+ *    - Le montant total alloué pour la période (`Budget  ...`).
+ *    - Une barre de progression horizontale sur piste sombre : vert menthe si < 80%, dorée si >= 80%, rouge corail si dépassé (`over`).
+ *    - Sous la jauge : le montant déjà dépensé en blanc et le pourcentage consommé en vert menthe (ex: "75% consommé").
+ *    - La période concernée tout en bas (ex: "1 Nov 2026 - 30 Nov 2026").
+ *    - Optionnellement (`partitionButton`) : un bouton pilule vert menthe avec icône camembert, libellé et chevron.
  */
 export function BudgetCard({
   available,
@@ -49,13 +87,21 @@ export function BudgetCard({
   onPress,
   partitionButton,
 }: {
+  /** Montant restant disponible à dépenser */
   available: number;
+  /** Montant déjà consommé sur la période */
   spent: number;
+  /** Budget total initial alloué */
   total: number;
+  /** Pourcentage consommé (utilisé pour le texte et la largeur de jauge) */
   pct: number;
+  /** Libellé textuel de la plage de dates affichée en bas */
   range: string;
+  /** Montant de dépassement s'il y en a un (déclenche l'affichage « Dépassement de budget » et la barre corail) */
   over?: number;
+  /** Action optionnelle au clic sur la carte entière */
   onPress?: () => void;
+  /** Bouton pilule interne optionnel (ex: accès au partitionnement du budget) */
   partitionButton?: {
     label: string;
     onPress: () => void;
@@ -68,13 +114,14 @@ export function BudgetCard({
   const w = `${Math.min(100, Math.max(0, pct))}%` as `${number}%`;
 
   return (
+    // Carte tactile vert forêt ; désactivée si aucune action `onPress` n'est fournie
     <Pressable onPress={onPress} disabled={!onPress} style={[styles.budget]} accessibilityRole={onPress ? 'button' : undefined}>
       {/* Titre : "Reste à dépenser" ou "Dépassement de budget" si le seuil est franchi */}
       <Text style={[styles.budgetLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
         {over ? t('depassement_budget') : t('reste_a_depenser')}
       </Text>
 
-      {/* Montant mis en avant en très grande taille de police */}
+      {/* Montant mis en avant en très grande taille de police (34px blanc) */}
       <Text
         style={[styles.budgetAmount, { textAlign: isRTL ? 'right' : 'left' }]}
         numberOfLines={1}
@@ -88,12 +135,12 @@ export function BudgetCard({
         {t('budget')}  {money(total)}
       </Text>
 
-      {/* Barre de progression horizontale avec changement dynamique de couleur */}
+      {/* Barre de progression horizontale avec changement dynamique de couleur (menthe / or / corail) */}
       <View style={styles.track}>
         <View style={[styles.fill, { width: w, backgroundColor: over ? colors.coral : pct >= 80 ? colors.gold : colors.mint }]} />
       </View>
 
-      {/* Ligne récapitulative : Somme dépensée à gauche, pourcentage consommé à droite */}
+      {/* Ligne récapitulative : Somme dépensée à gauche, pourcentage consommé à droite (inversée en RTL) */}
       <View style={[styles.rowBetween, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
         <Text style={styles.spent}>{t('depense')}  {money(spent)}</Text>
         <Text style={styles.pct}>{pct.toFixed(1).replace(/\.0$/, '')}% {t('consomme')}</Text>
@@ -102,10 +149,11 @@ export function BudgetCard({
       {/* Date de début et de fin du budget affichée en bas de carte */}
       <Text style={[styles.range, { textAlign: isRTL ? 'right' : 'left' }]}>{range}</Text>
 
-      {/* Bouton de partitionnement du budget (ex: pour l'enfant dans le cadre vert) */}
+      {/* Bouton pilule vert menthe optionnel pour répartir / partitionner le budget */}
       {partitionButton && (
         <TouchableOpacity
           onPress={(e) => {
+            // Empêche le clic sur le bouton de déclencher aussi le `onPress` de la carte parente
             e.stopPropagation?.();
             partitionButton.onPress();
           }}
@@ -117,8 +165,11 @@ export function BudgetCard({
           accessibilityRole="button"
           accessibilityLabel={partitionButton.label}
         >
+          {/* Icône camembert vert forêt */}
           <Ionicons name="pie-chart-outline" size={17} color={colors.forest} />
+          {/* Libellé du bouton d'action */}
           <Text style={styles.partitionBtnText}>{partitionButton.label}</Text>
+          {/* Chevron directionnel orienté selon LTR/RTL */}
           <Ionicons
             name={isRTL ? 'chevron-back' : 'chevron-forward'}
             size={15}
@@ -134,9 +185,10 @@ export function BudgetCard({
  * 🎯 COMPOSANT : CategoryCard
  * 📌 Mission : Afficher l'état d'une enveloppe budgétaire pour une catégorie précise (ex: Alimentation, Transport).
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - Une icône évocatrice dédiée à la catégorie (fourchette pour alimentation, voiture pour transport, etc.).
- *    - La consommation par rapport au plafond alloué (ex: "320 / 500 DT").
- *    - Une mini barre de jauge verte, virant au rouge corail en cas de dépassement.
+ *    - Une carte blanche arrondie avec sur la ligne supérieure : l'icône vectorielle Ionicons en vert forêt,
+ *      le nom de la catégorie sur 1 ligne, et le montant alloué à droite (ou à gauche en RTL), ex: "500 DT".
+ *    - Si `plannedPct` ou `actualPct` sont fournis : une seconde ligne séparée par une fine bordure affichant
+ *      « Prévu : X% » en gris et « Réalisé : Y% (Z DT) » en vert forêt (ou en rouge corail si dépassement > 100% ou `spent > allocN`).
  */
 // Carte représentative d'une enveloppe catégorielle
 export function CategoryCard({
@@ -238,14 +290,26 @@ export function CategoryCard({
  * 🎯 COMPOSANT : TransactionRow
  * 📌 Mission : Afficher une ligne compacte de transaction récente (achat de produit ou dépense directe).
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - Un carré vert menthe avec l'icône du type d'achat (sac de courses, portefeuille).
- *    - Le titre de la transaction (ex: date en gras ou nom de l'article).
- *    - Les détails en gris (ex: magasin, unité ou note).
- *    - Le montant total débité aligné en gras à droite (ex: "14.500 DT").
+ *    - Une carte blanche arrondie (hauteur min 72px) contenant :
+ *      - Un carré vert menthe (42x42) avec l'icône du type d'achat (`bag-outline` par défaut) en vert forêt.
+ *      - Le titre principal de la transaction (1 ligne) et le détail en gris dessous (1 ligne).
+ *      - À droite (ou à gauche en RTL) : soit une icône coche verte (`checkmark-circle`) si `isConfirmed` ou `amount === 'confirmed'`,
+ *        soit le montant chiffré `amount` en vert forêt.
  */
 // Composant de ligne de transaction
 export function TransactionRow({ title, detail, amount, isConfirmed, icon = 'bag-outline', onPress }: {
-  title: string; detail: string; amount?: string; isConfirmed?: boolean; icon?: keyof typeof Ionicons.glyphMap; onPress?: () => void;
+  /** Intitulé principal de la transaction */
+  title: string;
+  /** Sous-texte secondaire (magasin, date, quantité ou note) */
+  detail: string;
+  /** Montant formaté ou mot-clé `'confirmed'` */
+  amount?: string;
+  /** Force l'affichage d'une icône coche verte au lieu d'un montant */
+  isConfirmed?: boolean;
+  /** Nom d'icône Ionicons affichée dans le carré vert menthe (défaut : `'bag-outline'`) */
+  icon?: keyof typeof Ionicons.glyphMap;
+  /** Action optionnelle au tap sur la ligne */
+  onPress?: () => void;
 }) {
   // Récupération de la détection du sens d'écriture droite-à-gauche pour l'arabe
   const { isRTL } = useTranslation();
@@ -301,9 +365,10 @@ export function TransactionRow({ title, detail, amount, isConfirmed, icon = 'bag
  * 🎯 COMPOSANT : ExpenseCard
  * 📌 Mission : Afficher une fiche de dépense globale dans la liste des dépenses avec une icône adaptée.
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - L'icône représentative du poste de dépense (voiture pour transport, reçu pour facture, etc.).
- *    - Le titre de la dépense et sa sous-catégorie / date.
- *    - Le montant de la dépense.
+ *    - Une carte blanche arrondie (hauteur min 80px) contenant :
+ *      - Une pastille carrée vert menthe (42x42) avec l'icône représentative (`icon` ou résolue via `getCategoryIcon(title, 'expense')`).
+ *      - Le titre de la dépense en vert forêt (1 ligne) et son détail/date en gris dessous (1 ligne).
+ *      - Le montant de la dépense aligné à l'opposé en vert forêt (13px).
  */
 // Composant de carte de dépense simple avec icône spécifique
 export function ExpenseCard({
@@ -361,13 +426,23 @@ export function ExpenseCard({
  * 🎯 COMPOSANT : ProductCard
  * 📌 Mission : Afficher un produit dans la liste du catalogue ou des essentiels du quotidien.
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - La vignette miniature vert menthe avec l'icône du sac de courses ou la photo enregistrée.
- *    - Le nom du produit en gras vert forêt (ex: "Huile d’olive").
- *    - La sous-ligne formatée "Catégorie · Unité · Prix DT" (ex: "Alimentation · 1 L · 14.500 DT").
+ *    - Une carte blanche arrondie (hauteur min 72px) contenant :
+ *      - La vignette miniature `ProductThumb` (48x48) affichant la photo du produit ou une icône vert menthe.
+ *      - Le nom du produit en vert forêt (1 ligne, ex: "Huile d’olive").
+ *      - La sous-ligne grise formatée "Catégorie · Unité · Prix DT" (ex: "Alimentation · 1 L · 14.500 DT").
  */
 // Composant de carte de produit
 export function ProductCard({ product, categoryName, latestUnitPrice, unit, onPress }: {
-  product: Product; categoryName: string; latestUnitPrice?: number; unit: string; onPress?: () => void;
+  /** Objet produit contenant notamment `name` et `photo` */
+  product: Product;
+  /** Nom déjà traduit de la catégorie du produit */
+  categoryName: string;
+  /** Dernier prix unitaire connu en DT (omis de la sous-ligne s'il est `undefined`) */
+  latestUnitPrice?: number;
+  /** Unité de mesure du produit (ex: kg, L, pièce) */
+  unit: string;
+  /** Action optionnelle d'ouverture de la fiche produit au clic */
+  onPress?: () => void;
 }) {
   // Détection du sens de lecture RTL pour l'arabe
   const { isRTL } = useTranslation();
@@ -425,12 +500,21 @@ export function ProductCard({ product, categoryName, latestUnitPrice, unit, onPr
  * 🎯 COMPOSANT : InfoRow
  * 📌 Mission : Afficher une ligne d'information clé/valeur (ex: "Dernier prix : 14.500 DT / L", "Magasin : Monoprix").
  * 👁️ Ce que l'utilisateur voit à l'écran :
- *    - Le label descriptif en vert grisé à gauche (ou à droite en arabe).
- *    - La valeur mise en valeur en vert forêt à droite (ou à gauche en arabe).
+ *    - Une ligne horizontale (encadrée dans une carte blanche si `plain = false`, ou épurée sans fond si `plain = true`)
+ *      inversée en arabe (RTL).
+ *    - Le label descriptif en gris ardoise d'un côté.
+ *    - La valeur de l'autre côté en vert forêt par défaut, rouge corail si `tone === 'danger'`, ou vert vif si `tone === 'good'`.
  */
 // Composant de ligne clé/valeur
 export function InfoRow({ label, value, tone, plain = false }: {
-  label: string; value: string; tone?: 'danger' | 'good'; plain?: boolean;
+  /** Intitulé de la ligne d'information */
+  label: string;
+  /** Valeur affichée en face du libellé */
+  value: string;
+  /** Coloration sémantique optionnelle de la valeur (`'danger'` en rouge corail, `'good'` en vert) */
+  tone?: 'danger' | 'good';
+  /** Si `true`, affiche la ligne sans fond blanc ni coins arrondis (mode liste simple) */
+  plain?: boolean;
 }) {
   // Détection du sens d'écriture
   const { isRTL } = useTranslation();
@@ -480,6 +564,7 @@ const styles = StyleSheet.create({
     shadowRadius: 2,
     elevation: 2,
   },
+  // Texte gras vert forêt du bouton pilule de partitionnement
   partitionBtnText: {
     color: colors.forest,
     fontSize: 13,

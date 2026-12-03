@@ -1,58 +1,95 @@
 /**
  * FICHIER : src/components/AdminDrawer.tsx
  * IDENTIFIANT : COMPOSANT-PARENT-DRAWER
- * RÔLE : Menu tiroir mobile unique du Parent / Administrateur familial
+ * RÔLE : Menu tiroir latéral dédié exclusivement au profil Parent (compte famille)
+ *
+ * MISSION DU FICHIER :
+ * Fournir un tiroir latéral animé et autonome réservé au rôle Parent/Administrateur familial,
+ * lui permettant de naviguer rapidement vers les écrans de gestion familiale et personnelle,
+ * de changer de langue et de se déconnecter.
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Monté globalement dans la mise en page racine pour les comptes parents, il centralise
+ * l'accès aux 7 espaces clés du parent sans encombrer la barre d'onglets inférieure.
  *
  * DESCRIPTION DE LA FONCTION :
- * Affiche le tiroir latéral unique du parent avec 8 rubriques unifiées :
- * 1. Accueil (Tableau de bord et gestion financière)
- * 2. Enfants (Suivi des comptes enfants et allocations)
- * 3. Saisie rapide (Nouvelle dépense ou achat)
- * 4. Produits (Catalogue de courses et prix unitaires)
- * 5. Calendrier & Historique (Vue mensuelle des dépenses)
- * 6. Budgets & Analyses (Analyses globales et par enfant)
- * 7. Notifications (Alertes de dépassement)
- * 8. Réglages (Préférences personnelles et profil)
+ * Affiche le tiroir latéral unifié du Parent avec 7 rubriques de navigation :
+ * 1. Accueil (`/(tabs)`)
+ * 2. Mes enfants (`/(admin)/enfants`, avec pastille du nombre d'enfants rattachés)
+ * 3. Produits (`/(tabs)/produits`)
+ * 4. Calendrier (`/(tabs)/calendrier`)
+ * 5. Budgets & Analyses (`/(admin)/budget-analyses`)
+ * 6. Notifications (`/notifications`)
+ * 7. Réglages (`/(tabs)/reglages`)
  *
- * EFFET VISUEL :
- * Volet vert forêt glissant avec avatar du parent, nom, badge "Parent",
- * la liste des 8 options avec icônes claires, le sélecteur de langue et la déconnexion.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL) :
+ * - Un voile semi-transparent vert forêt assombrissant le reste de l'écran (ferme le tiroir au clic).
+ * - Un panneau latéral coulissant vert forêt (`colors.forest`) aux coins arrondis côté intérieur
+ *   (à gauche en LTR, à droite en RTL arabe) contenant :
+ *   1. L'en-tête de marque : nom « Masrouf » + logo vectoriel `MasroufLogo` vert menthe.
+ *   2. Une carte profil translucide : cercle d'avatar vert menthe avec icône `person`, nom du parent,
+ *      adresse e-mail et pastille « Compte Parent ».
+ *   3. La liste des 7 boutons de menu (fond vert menthe + texte vert forêt pour la page active,
+ *      fond transparent + texte blanc sinon, et pastille numérique sur « Mes enfants » si > 0).
+ *   4. Un pied de page avec le sélecteur de langue sombre (`LanguageSelector`) et le bouton
+ *      rouge corail « Déconnexion ».
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`useEffect`, `useRef`, `useState`) : gestion du montage différé et des références d'animation.
+ * - `react-native` (`Animated`, `Modal`, `Platform`, `Pressable`, `ScrollView`, `StyleSheet`, `Text`,
+ *   `TouchableOpacity`, `useWindowDimensions`, `View`) : fenêtre modale plein écran, animation de
+ *   glissement/fondu, défilement vertical et boutons tactiles.
+ * - `@expo/vector-icons` (`Ionicons`) : icônes du profil, des 7 rubriques et du bouton de déconnexion.
+ * - `expo-router` (`usePathname`, `useRouter`) : surlignage de la route active et navigation.
+ * - `react-native-safe-area-context` (`useSafeAreaInsets`) : marges sûres haut/bas (encoche, barre système).
+ * - `@/components/MasroufLogo`, `./LanguageSelector`, `./DrawerContext` : logo, sélecteur de langue et état du tiroir.
+ * - `@/state/store`, `@/utils/auth`, `@/utils/i18n`, `@/constants/theme` : données enfants, session parent, traduction/RTL et palette.
  */
 
-// Importation des icônes vectorielles Ionicons
+// Importation des icônes vectorielles Ionicons : affiche l'avatar utilisateur, les 7 icônes de menu et l'icône de sortie
 import { Ionicons } from '@expo/vector-icons';
-// Logo officiel Masrouf vectoriel botanique
+// Logo officiel Masrouf vectoriel botanique : affiche la feuille/emblème en variante vert menthe en haut du tiroir
 import { MasroufLogo } from '@/components/MasroufLogo';
-// Importation des hooks de navigation d'Expo Router
+// Importation des hooks de navigation d'Expo Router : `usePathname` aide à surligner la page active, `useRouter` déclenche le changement d'écran
 import { usePathname, useRouter } from 'expo-router';
-// Importation de React et des hooks d'état et d'animation
+// Importation de React et des hooks : gèrent l'état de montage (`useState`), les valeurs animées persistantes (`useRef`) et la synchronisation d'ouverture (`useEffect`)
 import React, { useEffect, useRef, useState } from 'react';
-// Importation des composants graphiques de React Native
+// Importation des composants graphiques et utilitaires de React Native
 import {
+  // Pilote les transitions fluides de glissement latéral (`x`) et d'opacité du fond (`fade`)
   Animated,
+  // Affiche le tiroir au-dessus de toute l'application dans une fenêtre superposée transparente
   Modal,
+  // Détecte le web vs mobile pour activer `useNativeDriver` sur iOS/Android
   Platform,
+  // Rend le voile semi-transparent d'arrière-plan cliquable pour refermer le tiroir
   Pressable,
+  // Permet de faire défiler verticalement le menu sur les petits smartphones
   ScrollView,
+  // Crée la feuille de styles native et fournit `StyleSheet.absoluteFill`
   StyleSheet,
+  // Affiche le nom de la marque, le profil parent, les libellés du menu et le texte de déconnexion
   Text,
+  // Boutons tactiles avec retour visuel d'opacité pour chaque rubrique et le bouton Déconnexion
   TouchableOpacity,
+  // Lit la largeur d'écran afin de dimensionner le tiroir à ~82% (borné entre 270 et 340 px)
   useWindowDimensions,
+  // Conteneurs de mise en page pour l'en-tête, la carte profil, le séparateur et les badges
   View,
 } from 'react-native';
-// Importation du gestionnaire de marges de sécurité écran
+// Importation du gestionnaire de marges de sécurité écran : protège le haut et le bas du tiroir contre l'encoche et la barre système
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-// Importation de la charte graphique et des couleurs officielles
+// Importation de la charte graphique : fournit les couleurs (`forest`, `mint`, `white`, `coral`), rayons, espacements et typographie
 import { colors, radius, space, type } from '@/constants/theme';
-// Importation du magasin de données global
+// Importation du magasin de données global : aide à lire `db.users` pour compter le nombre d'enfants affichés en pastille
 import { useStore } from '@/state/store';
-// Importation du hook d'authentification
+// Importation du hook d'authentification : fournit les infos du parent affiché (`user`) et l'action `logout`
 import { useAuth } from '@/utils/auth';
-// Importation du système de traduction trilingue
+// Importation du système de traduction trilingue : traduit tous les textes (`t`) et inverse le côté d'ouverture en arabe (`isRTL`)
 import { useTranslation } from '@/utils/i18n';
-// Importation du contexte de contrôle du tiroir
+// Importation du contexte de contrôle du tiroir : fournit `visible` (ouvert/fermé) et `close()`
 import { useDrawer } from './DrawerContext';
-// Importation du sélecteur de langue universel
+// Importation du sélecteur de langue universel : affiche en pied de tiroir les 3 boutons FR / EN / AR sur fond sombre
 import { LanguageSelector } from './LanguageSelector';
 
 /**
@@ -240,18 +277,21 @@ export function AdminDrawer() {
               <MasroufLogo size={26} variant="mint" />
             </View>
 
-            {/* En-tête profil du Parent */}
+            {/* En-tête profil du Parent : carte translucide avec avatar, nom, e-mail et badge « Compte Parent » */}
             <View
               style={[
                 styles.profileBox,
                 { flexDirection: isRTL ? 'row-reverse' : 'row' },
               ]}
             >
+              {/* Pastille circulaire vert menthe contenant l'icône silhouette */}
               <View style={styles.avatarCircle}>
                 <Ionicons name="person" size={24} color={colors.forest} />
               </View>
 
+              {/* Colonne d'identité du parent connecté */}
               <View style={{ flex: 1, minWidth: 0, marginHorizontal: space.sm }}>
+                {/* Nom complet du parent (ou 'Parent' par défaut) sur une ligne */}
                 <Text
                   style={[styles.userName, { textAlign: isRTL ? 'right' : 'left' }]}
                   numberOfLines={1}
@@ -259,6 +299,7 @@ export function AdminDrawer() {
                   {user?.name || 'Parent'}
                 </Text>
 
+                {/* Adresse e-mail du compte parent en blanc atténué */}
                 <Text
                   style={[styles.userEmail, { textAlign: isRTL ? 'right' : 'left' }]}
                   numberOfLines={1}
@@ -280,12 +321,13 @@ export function AdminDrawer() {
               </View>
             </View>
 
-            {/* Séparateur fin */}
+            {/* Séparateur fin horizontal entre la carte profil et la liste des rubriques */}
             <View style={styles.divider} />
 
-            {/* Liste unique des 8 rubriques du Parent */}
+            {/* Liste unique des 7 rubriques du Parent */}
             <View style={styles.menuGroup}>
               {menuItems.map((item, index) => {
+                // Indique si la route courante correspond à cette rubrique pour la surligner en vert menthe
                 const active = isActive(item.href);
                 return (
                   <TouchableOpacity
@@ -298,11 +340,13 @@ export function AdminDrawer() {
                     onPress={() => navigateTo(item.href)}
                     activeOpacity={0.7}
                   >
+                    {/* Icône vectorielle de la rubrique (vert forêt si active, blanche sinon) */}
                     <Ionicons
                       name={item.icon}
                       size={20}
                       color={active ? colors.forest : colors.white}
                     />
+                    {/* Libellé traduit de la rubrique */}
                     <Text
                       style={[
                         styles.menuItemText,
@@ -312,6 +356,7 @@ export function AdminDrawer() {
                     >
                       {item.label}
                     </Text>
+                    {/* Pastille numérique optionnelle (affichée sur « Mes enfants » si au moins 1 enfant est rattaché) */}
                     {item.badge !== undefined && item.badge > 0 && (
                       <View style={styles.countBadge}>
                         <Text style={styles.countBadgeText}>{item.badge}</Text>
@@ -324,8 +369,10 @@ export function AdminDrawer() {
 
             {/* Pied du tiroir : Sélecteur de langue et Déconnexion */}
             <View style={styles.footerWrap}>
+              {/* Sélecteur trilingue FR / EN / AR adapté au fond sombre du tiroir */}
               <LanguageSelector dark />
 
+              {/* Bouton rouge corail fermant le tiroir puis déconnectant la session */}
               <TouchableOpacity
                 style={[
                   styles.logoutBtn,
@@ -337,7 +384,9 @@ export function AdminDrawer() {
                 }}
                 activeOpacity={0.8}
               >
+                {/* Icône de sortie rouge corail */}
                 <Ionicons name="log-out-outline" size={20} color={colors.coral} />
+                {/* Libellé traduit « Déconnexion » en rouge corail */}
                 <Text style={styles.logoutText}>{t('deconnexion')}</Text>
               </TouchableOpacity>
             </View>
@@ -348,7 +397,9 @@ export function AdminDrawer() {
   );
 }
 
+// Feuille de styles du tiroir Parent (couleurs vert forêt/menthe, ombres et espacements)
 const styles = StyleSheet.create({
+  // Panneau coulissant principal ancré verticalement en vert forêt avec ombre portée
   drawer: {
     position: 'absolute',
     top: 0,
@@ -360,21 +411,25 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
     elevation: 20,
   },
+  // Marge horizontale interne et extension verticale du ScrollView pour pousser le footer en bas
   scrollContent: {
     paddingHorizontal: space.lg,
     flexGrow: 1,
   },
+  // Ligne de marque regroupant le nom Masrouf et le logo vectoriel
   brandRow: {
     alignItems: 'center',
     gap: space.sm,
     marginBottom: space.lg,
   },
+  // Titre de l'application en blanc gras espacé
   brandTitle: {
     fontSize: 22,
     fontWeight: '800',
     color: colors.white,
     letterSpacing: 1,
   },
+  // Encart translucide de présentation du compte parent
   profileBox: {
     alignItems: 'center',
     backgroundColor: 'rgba(255, 255, 255, 0.08)',
@@ -382,6 +437,7 @@ const styles = StyleSheet.create({
     padding: space.md,
     marginBottom: space.md,
   },
+  // Pastille circulaire vert menthe de 44px contenant l'icône avatar
   avatarCircle: {
     width: 44,
     height: 44,
@@ -390,16 +446,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  // Nom affiché du parent en blanc gras
   userName: {
     fontSize: type.body.fontSize,
     fontWeight: '700',
     color: colors.white,
   },
+  // E-mail du parent en blanc semi-transparent
   userEmail: {
     fontSize: type.label.fontSize,
     color: 'rgba(255, 255, 255, 0.7)',
     marginTop: 2,
   },
+  // Pilule d'identification du rôle « Compte Parent »
   roleBadge: {
     backgroundColor: 'rgba(217, 240, 228, 0.2)',
     paddingHorizontal: space.sm,
@@ -407,20 +466,24 @@ const styles = StyleSheet.create({
     borderRadius: radius.pill,
     marginTop: 4,
   },
+  // Texte vert menthe miniature du badge rôle
   roleBadgeText: {
     color: colors.mint,
     fontSize: 10,
     fontWeight: '700',
   },
+  // Ligne horizontale discrète de séparation
   divider: {
     height: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.1)',
     marginVertical: space.md,
   },
+  // Conteneur vertical des 7 boutons de navigation occupant l'espace restant
   menuGroup: {
     gap: space.xs,
     flex: 1,
   },
+  // Ligne cliquable d'une rubrique du menu
   menuItem: {
     alignItems: 'center',
     gap: space.md,
@@ -428,30 +491,36 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     borderRadius: radius.control,
   },
+  // Surbrillance vert menthe appliquée à la rubrique correspondant à l'écran actif
   menuItemActive: {
     backgroundColor: colors.mint,
   },
+  // Libellé blanc par défaut d'une rubrique
   menuItemText: {
     flex: 1,
     fontSize: type.body.fontSize,
     fontWeight: '600',
     color: colors.white,
   },
+  // Libellé vert forêt gras lorsque la rubrique est active
   menuItemTextActive: {
     color: colors.forest,
     fontWeight: '700',
   },
+  // Pastille numérique translucide (compteur d'enfants)
   countBadge: {
     backgroundColor: 'rgba(255, 255, 255, 0.2)',
     paddingHorizontal: space.sm,
     paddingVertical: 2,
     borderRadius: radius.pill,
   },
+  // Chiffre blanc en gras à l'intérieur du badge compteur
   countBadgeText: {
     color: colors.white,
     fontSize: 11,
     fontWeight: '700',
   },
+  // Zone inférieure regroupant le sélecteur de langue et la déconnexion
   footerWrap: {
     marginTop: space.xl,
     paddingTop: space.md,
@@ -459,11 +528,13 @@ const styles = StyleSheet.create({
     borderTopColor: 'rgba(255, 255, 255, 0.1)',
     gap: space.md,
   },
+  // Bouton de déconnexion aligné en ligne
   logoutBtn: {
     alignItems: 'center',
     gap: space.sm,
     paddingVertical: space.sm,
   },
+  // Texte rouge corail « Déconnexion »
   logoutText: {
     fontSize: type.body.fontSize,
     fontWeight: '600',

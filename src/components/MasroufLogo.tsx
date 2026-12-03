@@ -3,21 +3,42 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-057-LOGO
  * COMPOSANT : Logo Officiel Botanique de Masrouf (Masrouf Botanical Logo)
  *
- * MISSION DU COMPOSANT :
+ * MISSION DU FICHIER / MISSION DU COMPOSANT :
  * Fournir le symbole visuel officiel et unifié de Masrouf pour toute l'application :
  * - Deux feuilles vertes élégantes émergeant d'une ligne de sol gracieusement incurvée.
  * - Dégradé fluide du vert clair (#A8D5A0) vers le vert profond (#2E7D43) via le vert moyen (#5FA867).
  * - Rendu vectoriel SVG pur garantissant une netteté parfaite sur toutes les résolutions d'écrans.
  * - Variante 'mint' (#D9EEDD) adaptée aux arrière-plans sombres (tiroir latéral, en-tête vert forêt).
  * - Accessibilité native avec description "Logo Masrouf".
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ * Centralise l'identité visuelle de la marque Masrouf sur les écrans d'accueil, de connexion,
+ * d'inscription, de bienvenue et dans le menu tiroir latéral, sans fichier image bitmap à maintenir.
+ *
+ * CE QUI EST AFFICHÉ À L'ÉCRAN :
+ * Un logo carré (80x80px par défaut) composé d'une ligne de sol incurvée, d'une tige centrale,
+ * de deux feuilles botaniques remplies d'un dégradé vert (foncé sur fond clair `'default'`, ou menthe lumineux sur fond sombre `'mint'`) et de leurs nervures fines.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `react` (`React`) : rendu JSX du composant fonctionnel.
+ * - `react-native` (`StyleProp`, `View`, `ViewStyle`) : conteneur carré centré, typage des styles externes et accessibilité image.
+ * - `react-native-svg` (`Svg`, `Defs`, `LinearGradient`, `Path`, `Stop`) : rendu vectoriel net du sol, de la tige, des feuilles et de leurs dégradés.
+ * - `@/constants/theme` (`colors`) : palette officielle (`deepGreen`, `mediumGreen`, `lightGreen`, `mint`).
  */
 
+// Import de React requis pour transformer les balises JSX en éléments affichables
 import React from 'react';
-// Composant conteneur et styles de React Native
+// Primitifs React Native :
+// - `StyleProp` & `ViewStyle` : typent la prop optionnelle `style` pour ajouter des marges ou positionner le logo
+// - `View` : boîte carrée centrée portant le rôle d'accessibilité "image" et le libellé vocal "Logo Masrouf"
 import { StyleProp, View, ViewStyle } from 'react-native';
-// Primitives vectorielles SVG de react-native-svg
+// Librairie de dessin vectoriel SVG :
+// - `Svg` : zone de dessin vectorielle 120x120 redimensionnée à `size` sans pixellisation
+// - `Defs` : déclare les définitions de dégradés réutilisées par les feuilles
+// - `LinearGradient` & `Stop` : créent le dégradé diagonal du vert profond vers le vert clair ('default') ou vert menthe ('mint')
+// - `Path` : trace la ligne de sol, la petite tige, les deux feuilles et leurs nervures intérieures
 import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
-// Palette thématique centralisée de Masrouf
+// Palette thématique centralisée de Masrouf : fournit `deepGreen`, `mediumGreen`, `lightGreen` et `mint` pour colorer sol et dégradés
 import { colors } from '@/constants/theme';
 
 /**
@@ -41,20 +62,22 @@ export function MasroufLogo({
   variant = 'default',
   style,
 }: MasroufLogoProps) {
-  // Détermination de la couleur de la ligne de sol selon la variante
+  // Couleur de la ligne de sol et de la tige : vert menthe clair sur fond sombre ('mint'), vert profond sur fond clair ('default')
   const groundColor = variant === 'mint' ? colors.mint : colors.deepGreen;
-  // Détermination de la couleur des nervures fines
+  // Couleur des nervures centrales des feuilles : vert foncé translucide en mode 'mint', blanc translucide en mode 'default'
   const veinColor = variant === 'mint' ? 'rgba(17, 43, 40, 0.35)' : 'rgba(255, 255, 255, 0.45)';
 
   return (
-    // Conteneur accessible pour lecteurs d'écran
+    // Conteneur carré accessible pour lecteurs d'écran annonçant "Logo Masrouf"
     <View
       style={[{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }, style]}
       accessible={true}
       accessibilityRole="image"
       accessibilityLabel="Logo Masrouf"
     >
+      {/* Canevas vectoriel carré de référence 120x120 adapté à la taille `size` demandée */}
       <Svg width={size} height={size} viewBox="0 0 120 120" fill="none">
+        {/* Déclarations des deux dégradés linéaires utilisés pour remplir les feuilles */}
         <Defs>
           {/* Dégradé fluide officiel pour la variante par défaut (fond clair) */}
           <LinearGradient id="masroufLeafGrad" x1="0%" y1="100%" x2="60%" y2="0%">

@@ -3,42 +3,64 @@
  * IDENTIFIANT INVENTAIRE : FICHIER-012
  * ÉCRAN : ECRAN-TAB-03 (Calendrier Financier et Historique Annuel)
  *
+ * MISSION DU FICHIER :
+ *   Offrir à l'utilisateur connecté une vue annuelle des 12 mois permettant d'explorer ses
+ *   dépenses passées, présentes et futures, de repérer d'un coup d'œil les mois en dépassement
+ *   et de choisir la période budgétaire qui sert de référence centrale à toute l'application.
+ *
  * RÔLE DU COMPOSANT :
- * Présente une vue matricielle des 12 mois de l'année sélectionnée, avec pour chaque mois :
- * - Le total des dépenses réelles calculé
- * - Une jauge de consommation budgétaire proportionnelle au total des budgets du mois
- * - La liste détaillée des périodes budgétaires actives pour le mois sélectionné
+ *   Présente une vue matricielle des 12 mois de l'année sélectionnée, avec pour chaque mois :
+ *   - Le total des dépenses réelles calculé
+ *   - Une jauge de consommation budgétaire proportionnelle au total des budgets du mois
+ *   - La liste détaillée des périodes budgétaires actives pour le mois sélectionné
+ *
+ * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+ *   Permet de naviguer entre les années, de consulter les périodes budgétaires rattachées à
+ *   chaque mois, de basculer la période de référence globale (`setSelectedBudgetId`) utilisée
+ *   par Accueil, Produits et Analyses, ou de créer/modifier un budget pour un mois non révolu.
  *
  * ACTIONS ASSOCIÉES :
- * - ACTION-USER-08 : Naviguer d'une année à l'autre (boutons ‹ et ›)
- * - ACTION-USER-09 : Sélectionner un mois pour déplier ses périodes de budget
- * - ACTION-USER-10 : Cliquer sur une période pour l'ouvrir dans l'éditeur de budget
- * - Navigation vers la création d'une nouvelle période de budget (`/budget-mois`)
+ *   - ACTION-USER-08 : Naviguer d'une année à l'autre (boutons ‹ et ›)
+ *   - ACTION-USER-09 : Sélectionner un mois pour déplier ses périodes de budget
+ *   - ACTION-USER-10 : Cliquer sur une période pour la définir comme référence ou l'ouvrir dans l'éditeur de budget
+ *   - Navigation vers la création d'une nouvelle période de budget (`/budget-mois`)
  *
- * EFFET VISUEL SUR L'INTERFACE :
- * Sélecteur d'année centré avec flèches latérales, grille 2 colonnes des 12 mois (la carte active
- * est en fond vert forêt `forest`, les inactives en fond blanc avec barre de progression),
- * et section de détail en bas avec liste de cartes `InfoRow` pour chaque budget.
+ * CE QUI EST AFFICHÉ À L'ÉCRAN (EFFET VISUEL SUR L'INTERFACE) :
+ *   - Sélecteur d'année centré avec flèches latérales ‹ et › inversées en RTL.
+ *   - Grille 2 colonnes des 12 mois : la carte sélectionnée est sur fond vert forêt (`forest`)
+ *     avec jauge menthe, les autres sont sur fond blanc avec jauge verte (ou corail si >= 100%).
+ *   - Section détaillée sous la grille listant les périodes budgétaires du mois choisi (cartes
+ *     blanches avec pastille `✓ Active`, bouton « Sélectionner comme référence », badge grisé
+ *     si mois révolu ou bouton « Modifier »), ou un `EmptyState` pour créer un budget.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ *   - `expo-router` (`useRouter`) : redirection vers `/(tabs)` après choix de référence ou vers `/budget-mois`.
+ *   - `react` (`useState`) & `react-native` (`Pressable`, `Text`, `View`).
+ *   - Composants Masrouf : `Screen`, `InfoRow` (importé du module `Cards`), `Body`, `Button`, `EmptyState`, `Eyebrow`, `SectionTitle`.
+ *   - Store, sélecteurs (`budgetsOverlapping`, `monthlySpend`, `summarize`), thème, formatage et i18n RTL.
  */
 
+// Hook Expo Router permettant de rediriger vers l'Accueil après sélection d'une période ou vers `/budget-mois` pour créer/modifier un budget
 import { useRouter } from 'expo-router';
+// Hook React d'état local gérant l'année affichée et l'index du mois sélectionné (0..11)
 import React, { useState } from 'react';
+// Primitives React Native affichant les tuiles mensuelles cliquables, les boutons d'action, les textes et les barres de jauge (styles définis en ligne)
 import { Pressable, Text, View } from 'react-native';
-// Ligne d'information synthétique bicolore
+// Composant de ligne clé/valeur issu des cartes métier (disponible dans l'import standard du module Cards)
 import { InfoRow } from '@/components/Cards';
-// Composant conteneur d'écran avec menu tiroir
+// Conteneur d'écran Masrouf avec barre d'en-tête « Calendrier », menu tiroir et ScrollView sécurisé
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques UI : texte explicatif (`Body`), état vide (`EmptyState`), surtitre (`Eyebrow`), titre de section (`SectionTitle`) et `Button`
 import { Body, Button, EmptyState, Eyebrow, SectionTitle } from '@/components/ui';
-// Constantes de thème (couleurs écologiques, arrondis)
+// Constantes de thème (couleurs `forest`, `green`, `coral`, `mint`, `muted`, `border`, `track` et arrondis de cartes)
 import { colors, radius } from '@/constants/theme';
-// Sélecteurs de calcul financier SQLite (dépenses mensuelles, budgets chevauchants, synthèse)
+// Sélecteurs de calcul financier SQLite (dépenses réelles sur 12 mois, budgets chevauchant un mois et synthèse consommé/statut)
 import { budgetsOverlapping, monthlySpend, summarize } from '@/state/selectors';
-// Magasin d'état global SQLite
+// Magasin d'état global SQLite donnant accès à `db`, à l'utilisateur connecté `me`, à `selectedBudgetId` et à `actions.setSelectedBudgetId`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de date et montant
+// Fonctions utilitaires de date et montant : intervalle localisé (`fmtRange`), affichage DT (`money`), remplissage zéro (`pad`) et `addDays`
 import { addDays, fmtRange, money, pad } from '@/utils/format';
-// Système d'internationalisation (FR, EN, AR) et détection RTL
+// Système d'internationalisation (FR, EN, AR) et détection RTL pour inverser flèches, grilles et alignements
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -58,8 +80,11 @@ import { useTranslation } from '@/utils/i18n';
  *   - Bouton d'action vert forêt "＋ Définir un budget" pour planifier une nouvelle période.
  */
 export default function CalendarScreen() {
+  // Routeur impératif pour naviguer vers `/budget-mois` ou revenir à l'onglet Accueil `/(tabs)`
   const router = useRouter();
+  // Données globales SQLite, profil connecté, ID du budget actif global et actions (notamment `setSelectedBudgetId`)
   const { db, me, selectedBudgetId, actions } = useStore();
+  // Traductions multilingues, drapeau RTL et code langue pour formater les plages de dates
   const { t, isRTL, langue } = useTranslation();
 
   // Date actuelle du système servant de point d'ancrage pour l'année et le mois
@@ -111,9 +136,11 @@ export default function CalendarScreen() {
     return total > 0 ? Math.min(1, spend[m] / total) : 0;
   };
 
-  // Liste des périodes pour le mois actuellement sélectionné
+  // Liste des périodes budgétaires rattachées au mois sélectionné dans la grille
   const selected = month === null ? [] : monthBudgets(month);
+  // Indique si le mois cliqué est antérieur au mois réel courant (mode consultation / badge clôturé)
   const isSelectedPast = month !== null && isPastMonth(year, month);
+  // Bornes exactes (YYYY-MM-DD) du mois sélectionné transmises lors de la création d'un nouveau budget
   const selectedRange = month !== null ? getMonthExactRange(year, month) : { start: '', end: '', lastDay: 30 };
 
   /**
@@ -280,9 +307,11 @@ export default function CalendarScreen() {
               }
             />
           ) : (
-            // Liste des périodes de budget chevauchant le mois avec sélection centrale
+            // Carte blanche individuelle d'une période budgétaire du mois (bordure verte si c'est la période de référence active)
             selected.map((b) => {
+              // Calcul du total dépensé et du statut ('exceeded' | 'warning' | 'healthy') sur cette période
               const s = summarize(db, me.id, b);
+              // Vrai si cette période correspond au `selectedBudgetId` global de l'application
               const isActive = selectedBudgetId === b.id;
               return (
                 <View
@@ -296,6 +325,7 @@ export default function CalendarScreen() {
                     gap: 10,
                   }}
                 >
+                  {/* En-tête de la carte : intervalle de dates, ratio dépensé/budget et badge vert « ✓ Active » si sélectionnée */}
                   <View
                     style={{
                       flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -303,6 +333,7 @@ export default function CalendarScreen() {
                       alignItems: 'center',
                     }}
                   >
+                    {/* Plage de dates formatée et montant dépensé / plafond total (en corail si dépassé) */}
                     <View style={{ flex: 1 }}>
                       <Text
                         style={{
@@ -327,6 +358,7 @@ export default function CalendarScreen() {
                       </Text>
                     </View>
 
+                    {/* Pastille verte indiquant visuellement la période actuellement active dans toute l'application */}
                     {isActive && (
                       <View
                         style={{
@@ -345,6 +377,7 @@ export default function CalendarScreen() {
                     )}
                   </View>
 
+                  {/* Rangée de boutons d'action : définir comme référence centrale + modifier (ou badge clôturé si mois passé) */}
                   <View
                     style={{
                       flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -352,7 +385,7 @@ export default function CalendarScreen() {
                       alignItems: 'center',
                     }}
                   >
-                    {/* Bouton d'action permettant de définir cette période comme référence centrale dans l'application */}
+                    {/* Bouton vert forêt permettant de basculer cette période comme référence active et revenir à l'Accueil */}
                     {!isActive && (
                       <Pressable
                         onPress={() => {

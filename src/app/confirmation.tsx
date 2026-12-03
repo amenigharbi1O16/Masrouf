@@ -14,38 +14,50 @@
  * que sa saisie est bien persistée dans la base SQLite locale et voit tout de suite l'état de son budget restant.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
- * - Un grand médaillon circulaire vert menthe (#D9F0E4) au centre avec une coche verte animée (✓).
+ * - Un grand médaillon circulaire vert menthe (`colors.mint` #D9EEDD) au centre avec une coche verte animée (✓).
  * - Le message de succès ('Achat enregistré', 'Dépense enregistrée' ou 'Modifications enregistrées').
- * - Le montant de la transaction en très grands chiffres vert forêt (#102B27) de 34px.
+ * - Le montant de la transaction en très grands chiffres vert forêt (`colors.forest` #112B28) de 34px.
  * - La ligne d'information de la catégorie concernée avec son icône.
  * - La ligne de consommation budgétaire (vert si sain, rouge si l'enveloppe est dépassée).
  * - Le bouton vert principal 'Retour à l'accueil'.
  * - Les boutons secondaires 'Voir le produit' (si achat d'article) et 'Ajouter un autre achat / dépense'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : icône coche verte (`checkmark`) de 46px au centre du médaillon de validation.
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : récupération du type/montant/catégorie/produit et redirections sans retour arrière (`replace`).
+ * - `react` : moteur JSX du composant fonctionnel.
+ * - `react-native` (`Text`, `View`) : conteneur centré, cercle du médaillon (84x84) et grands textes titre + montant (34px).
+ * - `@/components/Screen`, `@/components/Cards` (`InfoRow`), `@/components/ui` (`Button`), `@/constants/theme` (`colors`).
+ * - `@/state/store` (`useStore`), `@/state/selectors`, `@/utils/format`, `@/utils/i18n`.
  */
 
+// Icône vectorielle `Ionicons` : affiche la grande coche verte `checkmark` (46px) à l'intérieur du médaillon circulaire de confirmation
 import { Ionicons } from '@expo/vector-icons';
+// Hooks Expo Router : `useLocalSearchParams` lit les paramètres transmis (`kind`, `amount`, `categoryId`, `productId`) et `useRouter` redirige vers l'accueil, la fiche produit ou un nouveau formulaire
 import { useLocalSearchParams, useRouter } from 'expo-router';
+// Bibliothèque React pour définir le composant d'écran et son rendu JSX
 import React from 'react';
+// Primitives React Native : `View` construit le bloc centré et le médaillon rond 84x84, `Text` affiche le titre de succès (22px) et le montant en grands chiffres (34px)
 import { Text, View } from 'react-native';
-// Ligne d'information bicolore synthétique
+// Composant `InfoRow` : affiche les cartes blanches clé/valeur de la catégorie concernée et de l'état actualisé de son enveloppe budgétaire
 import { InfoRow } from '@/components/Cards';
-// Conteneur d'écran sans barre supérieure native (mode immersif plain)
+// Conteneur d'écran Masrouf en mode immersif `plain` (masque le bouton menu/retour dans l'en-tête sur fond crème #FBFAF6)
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composant `Button` : affiche le bouton principal vert (`retour_a_accueil`) et les boutons secondaires menthe (`voir_le_produit_btn`, `ajouter_autre_*`)
 import { Button } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, vert menthe)
+// Palette officielle Masrouf : fournit `colors.mint` (#D9EEDD) pour le fond du médaillon, `colors.green` (#2E7D43) pour la coche et `colors.forest` (#112B28) pour les textes
 import { colors } from '@/constants/theme';
-// Sélecteurs de calcul financier SQLite (nom de catégorie, budget actif, dépenses)
+// Sélecteurs SQLite : traduit le nom de catégorie, récupère le budget en cours et calcule la somme déjà dépensée dans la catégorie
 import {
   categoryName,
   currentBudget,
   spentByCategory,
 } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite : fournit l'instantané `db` et l'utilisateur connecté `me`
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de formatage monétaire en Dinars Tunisiens
+// Fonctions utilitaires de formatage monétaire : `money` formate le montant principal avec 3 décimales DT, `short` formate les montants de l'enveloppe budgétaire
 import { money, short } from '@/utils/format';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation : `t` traduit les libellés, `isRTL` indique le sens droite-à-gauche, `traduireCategorie` traduit le nom de la catégorie
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -101,7 +113,7 @@ export default function ConfirmationScreen() {
     <Screen title={t('confirmation_titre')} plain>
       {/* Bloc centré mettant en valeur la réussite avec le grand médaillon et le montant */}
       <View style={{ alignItems: 'center', gap: 10, paddingVertical: 24 }}>
-        {/* Médaillon circulaire vert menthe avec coche centrale */}
+        {/* Médaillon circulaire vert menthe (#D9EEDD, 84x84, rayon 42) centrant l'icône coche verte */}
         <View
           style={{
             width: 84,
@@ -112,6 +124,7 @@ export default function ConfirmationScreen() {
             justifyContent: 'center',
           }}
         >
+          {/* Icône coche verte (`checkmark`, 46px) symbolisant l'enregistrement réussi */}
           <Ionicons name="checkmark" size={46} color={colors.green} />
         </View>
 
@@ -146,7 +159,7 @@ export default function ConfirmationScreen() {
         value={traduireCategorie(categoryName(db, categoryId))}
       />
 
-      {/* Ligne de consommation budgétaire : verte si sous le plafond, rouge si dépassement, avec pourcentage exact */}
+      {/* Ligne de consommation budgétaire : affichée uniquement si un budget actif existe ; verte ('good') sous le plafond, rouge corail ('danger') en cas de dépassement */}
       {budget ? (
         <InfoRow
           label={`${traduireCategorie(categoryName(db, categoryId))} (${t('budget')})`}
@@ -155,13 +168,13 @@ export default function ConfirmationScreen() {
         />
       ) : null}
 
-      {/* Bouton vert forêt : retour immédiat vers l'accueil principal */}
+      {/* Bouton principal vert : remplace la pile de navigation pour revenir directement au tableau de bord */}
       <Button
         label={t('retour_a_accueil')}
         onPress={() => router.replace('/(tabs)')}
       />
 
-      {/* Bouton secondaire clair : visible si un produit était concerné pour voir son historique de prix */}
+      {/* Bouton secondaire menthe : affiché uniquement s'il s'agit d'un achat lié à un produit, redirige vers sa fiche détaillée `/produit/[id]` */}
       {productId ? (
         <Button
           label={t('voir_le_produit_btn')}
@@ -175,7 +188,7 @@ export default function ConfirmationScreen() {
         />
       ) : null}
 
-      {/* Bouton secondaire clair : permet d'enchaîner immédiatement sur un autre enregistrement */}
+      {/* Bouton secondaire menthe : redirige vers le formulaire d'ajout correspondant (`nouvelle-depense` ou `nouvel-achat`) selon `kind` */}
       <Button
         label={
           kind === 'expense'

@@ -26,19 +26,29 @@
  *   4. Sélecteur de date pré-rempli à la date du jour.
  * - Un grand bouton vert 'Enregistrer la dépense'.
  * - Un bouton d'annulation qui revient en arrière sans rien sauvegarder.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useRouter`) : retour arrière sur annulation et redirection vers `/confirmation` après validation.
+ * - `react` : moteur JSX du composant fonctionnel.
+ * - `@/components/ExpenseForm` (`ExpenseForm`) : affiche le formulaire complet de dépense directe et sa bannière de simulation budgétaire.
+ * - `@/components/Screen` (`Screen`) : gabarit d'écran avec barre d'en-tête, flèche retour et fond crème #FBFAF6.
+ * - `@/components/ui` (`Eyebrow`, `SectionTitle`) : typographies hiérarchisées en haut du formulaire.
+ * - `@/state/store` (`useStore`) et `@/utils/i18n` (`useTranslation`).
  */
 
+// Hook `useRouter` d'Expo Router : gère le retour en arrière lors de l'annulation et redirige vers `/confirmation` après insertion SQLite
 import { useRouter } from 'expo-router';
+// Bibliothèque React pour définir le composant d'écran et son arbre JSX
 import React from 'react';
-// Formulaire modulaire pour la saisie d'une dépense directe
+// Composant `ExpenseForm` : affiche à l'écran le sélecteur de catégorie, les champs montant DT/note/date, la simulation budgétaire dynamique et les boutons Enregistrer/Annuler
 import { ExpenseForm } from '@/components/ExpenseForm';
-// Conteneur d'écran avec retour arrière et gestion du défilement
+// Conteneur d'écran `Screen` : affiche l'en-tête avec titre traduit 'Ajouter une dépense' et flèche retour sur fond crème (#FBFAF6) défilable
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants typographiques : `Eyebrow` affiche le surtitre gris ('AUCUN PRODUIT REQUIS') et `SectionTitle` le titre vert forêt ('Garder les essentiels en vue')
 import { Eyebrow, SectionTitle } from '@/components/ui';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite : fournit `actions.addExpense` pour persister la nouvelle dépense
 import { useStore } from '@/state/store';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation : fournit `t` pour traduire les titres/boutons et `isRTL` pour aligner les titres à droite en arabe
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -73,10 +83,12 @@ export default function AddExpenseScreen() {
         {t('garder_essentiels_vue')}
       </SectionTitle>
 
-      {/* Formulaire de saisie d'une dépense directe */}
+      {/* Formulaire modulaire de dépense directe : affiche catégorie, montant en DT, date, note, bannière d'impact budget et boutons */}
       <ExpenseForm
         submitLabel={t('enregistrer_depense_btn')}
+        // Annulation : ferme simplement le formulaire et revient à l'écran précédent sans toucher à SQLite
         onCancel={() => router.back()}
+        // Soumission : enregistre la dépense dans SQLite puis remplace la route par `/confirmation`
         onSubmit={(v) => {
           /**
            * MISSION DU GESTIONNAIRE ONSUBMIT :
@@ -86,7 +98,7 @@ export default function AddExpenseScreen() {
            * Met à jour instantanément le solde dépensé de l'enveloppe budgétaire et attribue les points de fidélité.
            *
            * CE QUI EST AFFICHÉ À L'ÉCRAN :
-           * Enregistre les données et redirige vers l'écran de confirmation avec une animation de réussite.
+           * Enregistre les données et redirige vers l'écran de confirmation avec le récapitulatif vert.
            */
           actions.addExpense(v);
           router.replace({

@@ -17,43 +17,51 @@
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
  * - En-tête avec nom de l'article et bouton de retour.
  * - Surtitre 'DÉTAILS DU PRODUIT'.
- * - Grande carte Hero vert menthe `#D9F0E4`.
+ * - Grande carte Hero vert menthe (`colors.mint` #D9EEDD).
  * - Liste des détails : Dernier prix unitaire, Dernier achat, Magasin.
  * - Carte de variation avec flèche de tendance et pourcentage.
- * - Carte blanche 'Évolution du prix' avec courbe SVG et mois.
+ * - Carte blanche 'Évolution du prix' avec courbe `PriceChart` (vues React Native) et mois.
  * - Les 3 boutons verticaux d'action.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `expo-router` (`useLocalSearchParams`, `useRouter`) : lecture du paramètre dynamique `[id]` et navigation vers l'historique, l'ajout d'achat ou la modification du produit.
+ * - `react` (`React`) : rendu JSX du composant d'écran.
+ * - `react-native` (`StyleSheet`, `Text`, `View`) : mise en page des cartes Hero et variation vert menthe et feuille de styles.
+ * - `@expo/vector-icons` (`Ionicons`) : icônes directionnelles de tendance (`trending-down-outline`, `trending-up-outline`, `remove-outline`) en vert forêt.
+ * - Composants internes (`InfoRow`, `PriceChart`, `Screen`, `AlertBanner`, `Button`, `EmptyState`, `Eyebrow`) : statistiques unitaires, graphique linéaire d'évolution et boutons d'action.
+ * - Thème, Sélecteurs, Store & utilitaires (`colors`, `radius`, `selectors`, `useStore`, `format`, `i18n`) : lecture SQLite des achats du produit, calcul du prix unitaire/variation et traduction FR/AR.
  */
 
-// Outils d'extraction de paramètres d'URL et de navigation Expo Router
+// Hooks Expo Router : `useLocalSearchParams` extrait `id` de l'URL dynamique `/produit/[id]` et `useRouter` navigue vers l'historique, `/nouvel-achat` ou `/modifier-produit`
 import { useLocalSearchParams, useRouter } from 'expo-router';
-// Importation de React
+// Importation de `React` pour le rendu JSX de l'écran de fiche produit
 import React from 'react';
-// Composants visuels et de mise en page React Native
+// Primitives React Native : `StyleSheet`, `Text` et `View` construisant la carte Hero menthe, la section info et la carte de variation
 import { StyleSheet, Text, View } from 'react-native';
-// Icônes vectorielles Ionicons
+// Icônes vectorielles Ionicons : affiche la flèche de tendance (`trending-down-outline`, `trending-up-outline` ou `remove-outline`, 26px) dans la carte de variation
 import { Ionicons } from '@expo/vector-icons';
-// Ligne d'information synthétique clé/valeur
+// Ligne d'information synthétique clé/valeur affichant à l'écran le dernier prix unitaire, la date et le magasin
 import { InfoRow } from '@/components/Cards';
-// Graphique vectoriel SVG d'évolution des prix
+// Graphique linéaire React Native (`PriceChart`) affichant à l'écran une carte blanche avec titre, unité `DT / {unit}`, courbe reliée et mois en abscisse
 import { PriceChart } from '@/components/PriceChart';
-// Conteneur d'écran avec retour arrière et marges
+// Conteneur d'écran affichant la barre supérieure avec titre du produit, bouton retour et zone défilante
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques : bannière jaune si aucun budget actif, boutons vert/menthe, état vide (`EmptyState`) et surtitre majuscule
 import { AlertBanner, Button, EmptyState, Eyebrow } from '@/components/ui';
-// Constantes de thème officielles
+// Constantes de thème officielles (`colors.mint` #D9EEDD, `colors.forest`, `radius.card`) stylisant les cartes Hero et variation
 import { colors, radius } from '@/constants/theme';
-// Sélecteurs de calcul financier SQLite
+// Sélecteurs de calcul financier SQLite : nom de catégorie, variation en DT/%, achats chronologiques du produit et prix unitaire (`unitOf`)
 import {
   categoryName,
   priceChange,
   productPurchases,
   unitOf,
 } from '@/state/selectors';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite exposant le catalogue/achats (`db`) et la période budgétaire sélectionnée (`selectedBudget`)
 import { useStore } from '@/state/store';
-// Fonctions utilitaires de calcul monétaire et de dates
+// Fonctions utilitaires : formatage à 3 décimales (`dt`), date locale (`fmtDateLocale`), abréviation de mois sur le graphe (`monthShortLocale`) et `parseISO`
 import { dt, fmtDateLocale, monthShortLocale, parseISO } from '@/utils/format';
-// Système d'internationalisation et détection RTL
+// Système d'internationalisation fournissant `t` (FR/AR), `isRTL` (inversion droite-gauche), `langue` et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
 
 /**
@@ -109,7 +117,9 @@ export default function ProductDetailsScreen() {
   // Unité physique active
   const unit = last?.unit ?? product.unit;
 
-  // Préparation des points chronologiques pour tracer la courbe SVG
+  // Préparation des points chronologiques pour tracer la courbe linéaire (`PriceChart`) :
+  // conserve au maximum les 6 derniers achats ayant la même unité pour garantir une échelle comparable,
+  // avec le mois abrégé en abscisse (`label`) et le prix unitaire en ordonnée (`value`)
   const series = list
     .filter((p) => p.unit === unit)
     .slice(-6)
@@ -255,7 +265,7 @@ export default function ProductDetailsScreen() {
             </View>
           </View>
 
-          {/* Graphique SVG d'évolution temporelle du prix */}
+          {/* Graphique linéaire React Native (`PriceChart`) affichant une carte blanche avec le titre, l'unité (DT / unité), la courbe de prix unitaire et les mois en abscisse */}
           <PriceChart
             title={t('evolution_du_prix')}
             unit={`DT / ${unit}`}

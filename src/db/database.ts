@@ -1,12 +1,24 @@
 // ============================================================
 // FICHIER : src/db/database.ts
+// MISSION DU FICHIER :
+//   Initialiser, versionner, sauvegarder et exposer la connexion SQLite locale
+//   principale (`masrouf.db`) utilisée sur Android et iOS (remplacée sur navigateur
+//   par `database.web.ts` grâce à la résolution de plateforme Metro).
+//
 // RÔLE DANS L'APPLICATION :
 //   Moteur central de persistance SQLite locale pour Android et iOS.
 //   Ce fichier gère l'ouverture du fichier physique `masrouf.db`,
-//   la création du schéma relationnel (12 tables au singulier),
-//   la sauvegarde physique d'urgence (VACUUM INTO), l'initialisation des
-//   données de départ (comptes de test, barèmes, mots-clés) et la création
-//   des vues de rétro-compatibilité avec leurs déclencheurs (triggers).
+//   la création initiale du schéma relationnel (12 tables de base dans `initDatabase`,
+//   complétées ensuite par `budget`, `envelope`, `notification` et par `migrate.ts`
+//   pour atteindre les tables familiales et 6 vues),
+//   la sauvegarde physique d'urgence (`VACUUM INTO`), l'initialisation des
+//   données de départ (comptes initiaux, barèmes, mots-clés) et la création
+//   des vues et déclencheurs (triggers) de rétro-compatibilité.
+//
+// DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
+//   Il garantit que `src/state/sqlite-bridge.ts` et `src/db/queries.ts` disposent
+//   d'une instance `db` prête à l'emploi dès le lancement (`src/app/_layout.tsx`),
+//   avec contraintes d'intégrité (`PRAGMA foreign_keys = ON`) et journalisation WAL.
 //
 // ANALOGIE DE LA VIE RÉELLE :
 //   C'est le coffre-fort physique et le grand registre comptable de Masrouf :
@@ -15,58 +27,64 @@
 //   d'une copie de sauvegarde blindée (backup) et d'un guichet qui comprend l'ancien
 //   langage comme le nouveau (les vues et déclencheurs).
 //
-// IMPACT DANS L'INTERFACE UTILISATEUR :
+// CE QUI EST AFFICHÉ À L'ÉCRAN / IMPACT DANS L'INTERFACE UTILISATEUR :
 //   Toutes les informations que l'utilisateur voit à l'écran (son solde restant,
-//   ses graphiques d'analyses, ses photos de produits, ses points de gamification,
-//   ses alertes 80%/100%) sont conservées et lues de façon instantanée et persistante
-//   ici, même lorsque le smartphone est éteint ou hors-ligne (mode avion).
+//   ses enveloppes budgétaires, ses graphiques d'analyses, ses photos de produits,
+//   ses points de gamification, ses alertes 80%/100% et son espace familial Parent/Enfant)
+//   sont conservées et lues de façon instantanée et persistante ici, même lorsque le
+//   smartphone est éteint ou hors-ligne (mode avion).
+//
+// LIBRAIRIES ET MODULES UTILISÉS :
+//   - `expo-sqlite` : ouvre physiquement `masrouf.db` sur Android/iOS via
+//     `SQLite.openDatabaseSync` et fournit l'objet `SQLiteDatabase` synchrone
+//     (`execSync`, `runSync`, `getFirstSync`, `getAllSync`) pour un rendu UI sans latence.
+//   - `./migrate` (`migrateDatabase`) : exécute les migrations incrémentales de schéma
+//     (périodes libres `budget`/`envelope`, tables familiales `family_fund`,
+//     `family_allocation`, `money_request`, `family_budget`, normalisation des photos
+//     et conversion des anciens rôles `'admin'` en `'parent'`).
 // ============================================================
 
+// Librairie Expo SQLite : ouvre la base physique `masrouf.db` sur Android/iOS et expose
+// l'API synchrone (`openDatabaseSync`, `execSync`, `runSync`, `getFirstSync`, `getAllSync`)
+// qui alimente instantanément toute l'interface hors-ligne sans attente réseau.
 import * as SQLite from 'expo-sqlite';
+// Module interne de migration : met à niveau le schéma de `masrouf.db` (budgets par périodes,
+// tables familiales, catégories sur mesure, prix totaux et chemins de photos) sans perte de données.
 import { migrateDatabase } from './migrate';
 
-// Connexion SQLite locale vers le fichier physique masrouf.db
+// Connexion SQLite locale vers le fichier physique masrouf.db (partagée par sqlite-bridge.ts et queries.ts)
 export const db = SQLite.openDatabaseSync('masrouf.db');
 
-// Hashes initiaux (SHA-256 avec sel) pour admin et user de test
+// Sel cryptographique fixe pour les comptes de démonstration pré-chargés (écran `login.tsx`)
 export const DEFAULT_SALT = '11112222333344445555666677778888';
-// Mot de passe admin de test : admin123
+// Empreinte SHA-256 salée du compte de test Parent/Admin (`admin@gmail.com`) utilisée à la connexion
 export const DEFAULT_ADMIN_HASH =
   '11112222333344445555666677778888:60f3d9f2c7bf6bbd6e6263a454cf9a5d4c0cfd7342a7e5e04ad25be69b1d492b';
-// Mot de passe utilisateur de test : user123
+// Empreinte SHA-256 salée des comptes de test Utilisateur (`user@gmail.com`, `ines.benali@gmail.com`)
 export const DEFAULT_USER_HASH =
   '11112222333344445555666677778888:e6f2daa877de06e7f3d664fb9d340962466508050464c33f8649876bc10a43aa';
 
 /**
  * MISSION DE LA FONCTION : initDatabase
- *   Initialise le moteur SQLite au démarrage de l'application. Elle crée l'ensemble
- *   des 12 tables relationnelles si elles n'existent pas encore, active le journal WAL
- *   et les contraintes d'intégrité référentielle, applique les migrations de colonnes
- *   sécurisées, peuple les données de départ et installe les déclencheurs de compatibilité.
+ *   Initialise le moteur SQLite au démarrage de l'application avec versionnage de schéma (`PRAGMA user_version`).
+ *   Elle crée l'ensemble des 12 tables relationnelles initiales si elles n'existent pas encore,
+ *   active le journal WAL et les contraintes d'intégrité référentielle (`PRAGMA foreign_keys = ON`),
+ *   crée une sauvegarde physique préventive, migre d'éventuelles anciennes tables françaises,
+ *   peuple les données de départ (catégories, mots-clés, barème des points, comptes de test)
+ *   une seule et unique fois, installe les vues/triggers de rétro-compatibilité et applique
+ *   les migrations de tables et de colonnes proprement via `migrateDatabase` sans risque
+ *   d'erreur "no such column".
  *
  * RÔLE DANS L'APPLICATION :
- *   Exécutée au tout premier lancement de Masrouf (dans le layout racine `src/app/_layout.tsx`)
- *   avant l'affichage du premier écran. Elle garantit que la base est prête et structurée.
+ *   Exécutée au tout premier lancement de Masrouf (dans le layout racine `src/app/_layout.tsx`
+ *   via `sqlite-bridge.ts`) avant l'affichage du premier écran. Garantit que la base de données
+ *   relationnelle est prête, structurée et dans sa version de schéma la plus récente (version 2)
+ *   avant le montage de l'interface utilisateur.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   Pas d'élément visuel direct : prépare les tables pour que l'écran d'accueil
- *   puisse afficher immédiatement les chiffres réels sans écran blanc ni crash SQL.
- */
-/**
- * MISSION DE LA FONCTION : initDatabase
- *   Initialise le moteur SQLite au démarrage de l'application avec versionnage de schéma (PRAGMA user_version).
- *   Si la base est nouvelle ou si le schéma évolue, applique les migrations de tables et de colonnes
- *   proprement sans risque d'erreur "no such column".
- *   Les données de départ (administrateur officiel, catégories initiales, barème des points)
- *   ne sont insérées qu'une seule et unique fois.
- *
- * RÔLE DANS L'APPLICATION :
- *   Garantit que la base de données relationnelle est dans sa version de schéma la plus récente (version 2)
- *   et intègre toutes les colonnes requises avant le montage de l'interface utilisateur.
- *
- * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   Assure que le tableau de bord, les profils et les formulaires lisent directement
- *   les données sans crash SQL, sans écran rouge ni message d'erreur de colonne manquante.
+ *   Pas d'élément visuel direct : assure que le tableau de bord, les profils, les graphiques
+ *   et les formulaires lisent immédiatement les données réelles sans écran blanc, sans crash SQL,
+ *   sans écran rouge ni message d'erreur de colonne manquante.
  */
 export function initDatabase(): void {
   // Active le mode journal WAL pour optimiser la concurrence et active les contraintes d'intégrité
@@ -80,7 +98,19 @@ export function initDatabase(): void {
   // Numéro de version actuel (0 pour une nouvelle base ou non-versionnée)
   const currentVersion = vRow?.user_version ?? 0;
 
-  // Si le schéma est à la version 0 (création initiale de la structure de base)
+  // Si le schéma est à la version 0 (création initiale des 12 tables socles) :
+  //   1. `user`            -> profils, rôles, authentification, langue et budget mensuel (`login.tsx`, `reglages.tsx`)
+  //   2. `category`        -> catalogue des catégories produits/dépenses (`onboarding.tsx`, `gerer-categories.tsx`)
+  //   3. `user_category`   -> enveloppes activées par chaque utilisateur (`(tabs)/index.tsx`)
+  //   4. `month_budget`    -> historique des budgets mensuels globaux (migrés ensuite vers `budget`)
+  //   5. `category_budget` -> historique des enveloppes mensuelles par catégorie (migrées vers `envelope`)
+  //   6. `product`         -> catalogue d'articles avec photo et unité (`(tabs)/produits.tsx`, `nouveau-produit.tsx`)
+  //   7. `purchase`        -> achats liés à un produit avec magasin et quantité (`nouvel-achat.tsx`, `comparer-prix.tsx`)
+  //   8. `expense`         -> dépenses directes sans fiche produit (`nouvelle-depense.tsx`)
+  //   9. `keyword_map`     -> dictionnaire FR/arabe/tunisien d'auto-catégorisation à la saisie
+  //  10. `alert_log`       -> journal anti-doublon des alertes 80% et 100%
+  //  11. `points_log`      -> historique des points de gamification (`points.tsx`)
+  //  12. `settings`        -> barème des points, séries et seuils vert/orange/rouge (`points.tsx`)
   if (currentVersion < 1) {
     db.execSync(`
       -- 1. TABLE USER : Utilisateurs (rôles 'admin' et 'user')
@@ -253,7 +283,10 @@ export function initDatabase(): void {
 
   // Si le schéma est inférieur à la version cible 2 (application des colonnes et migrations)
   if (currentVersion < 2) {
-    // Colonnes ajoutées de façon sécurisée et idempotente pour s'assurer qu'aucune table n'échoue avec "no such column"
+    // Colonnes ajoutées de façon sécurisée et idempotente pour s'assurer qu'aucune table n'échoue avec "no such column" :
+    // - Sur `settings` : points par période, seuils colorés des jauges (79% / 80% / 100%) et longueur de série.
+    // - Sur `user` : budget mensuel par défaut, langue UI (FR/AR/EN), sel cryptographique, statut onboarding et version de hash.
+    // - Sur `points_log` et `alert_log` : rattachement à l'utilisateur (`user_id`) et à la période (`budget_id`).
     try { db.execSync(`ALTER TABLE settings ADD COLUMN points_per_period INTEGER NOT NULL DEFAULT 100;`); } catch { }
     try { db.execSync(`ALTER TABLE settings ADD COLUMN green_until INTEGER NOT NULL DEFAULT 79;`); } catch { }
     try { db.execSync(`ALTER TABLE settings ADD COLUMN orange_from INTEGER NOT NULL DEFAULT 80;`); } catch { }
@@ -483,6 +516,7 @@ function initialiserCategories(): void {
     { name: 'Imprévus', icon: 'flash-outline', pct: 0, isDef: 0, theme: 'Divers' },
   ];
 
+  // Aligne les anciens libellés français de catégories sur les clés actuelles utilisées par l'interface et i18n
   const renoms: [string, string][] = [
     ['Hygiène et soins personnels', 'Hygiène et soins'],
     ['Santé', 'Santé et médicaments'],
@@ -652,7 +686,7 @@ function initialiserMotsClesSysteme(): void {
  *
  * RÔLE DANS L'APPLICATION :
  *   Fournit les paramètres de calcul pour le moteur de gamification et le module d'alertes.
- *   Modifiable ensuite par l'administrateur depuis son tableau de bord.
+ *   Conservés en base SQLite (sans écran d'administration global dans la version 3 profils).
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
  *   Pilote la jauge de progression, le badge de niveau (Débutant, Économe, Expert)
@@ -674,7 +708,7 @@ function initialiserSettings(): void {
 /**
  * MISSION DE LA FONCTION : initialiserComptesDepart
  *   Crée les comptes de démonstration indispensables au format strict Gmail (name@gmail.com) :
- *   1. Administrateur (`admin@gmail.com` / mot de passe : `Admin2026` ou `admin123`).
+ *   1. Compte Parent par défaut (`admin@gmail.com` / `Admin2026`, migré en `role = 'parent'` via `migrate.ts`).
  *   2. Utilisateur standard (`user@gmail.com` / mot de passe : `Masrouf2026` ou `user123`), avec
  *      budget mensuel de 1200 DT et ses enveloppes de catégories par défaut activées.
  *   3. Utilisatrice démo (`ines.benali@gmail.com` / mot de passe : `Masrouf2026`).
@@ -684,7 +718,7 @@ function initialiserSettings(): void {
  *   obligatoirement créer un compte manuellement.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
- *   Permet l'accès instantané aux dashboards administrateur et utilisateur lors
+ *   Permet l'accès instantané aux écrans Parent et Utilisateur standard lors
  *   de la saisie des identifiants sur l'écran `login.tsx`.
  */
 function initialiserComptesDepart(): void {
@@ -693,7 +727,7 @@ function initialiserComptesDepart(): void {
     db.runSync(`DELETE FROM user WHERE email LIKE '%.tn' COLLATE NOCASE`);
   } catch { }
 
-  // 1. Administrateur de test officiel (must_change_password = 0 pour accès direct, onboarding_done = 1, is_active = 1)
+  // 1. Compte Parent par défaut (admin@gmail.com, must_change_password = 0 pour accès direct, onboarding_done = 1, is_active = 1)
   const adminExiste = db.getFirstSync<{ id: number }>(
     `SELECT id FROM user WHERE email = 'admin@gmail.com' COLLATE NOCASE`
   );
@@ -765,7 +799,12 @@ function initialiserComptesDepart(): void {
       WHERE is_default = 1;
     `);
 
-    // S'assurer que les tables budget et envelope sont créées
+    // S'assurer que les tables `budget` et `envelope` sont créées avant tout accès :
+    // - `budget`   : périodes budgétaires à dates libres (`start_date`..`end_date`), plafond `total`,
+    //                et statut de clôture gamification (`is_evaluated`, `succeeded`). Alimente `budget-mois.tsx`,
+    //                `(tabs)/index.tsx`, `(tabs)/analyses.tsx` et `points.tsx`.
+    // - `envelope` : montant maximal alloué à chaque catégorie au sein d'un `budget` donné.
+    //                Alimente les barres de progression et alertes 80%/100% dans `allocation-budget.tsx` et l'accueil.
     db.execSync(`
       CREATE TABLE IF NOT EXISTS budget (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -799,8 +838,10 @@ function initialiserComptesDepart(): void {
       CREATE UNIQUE INDEX IF NOT EXISTS idx_budget_user_dates ON budget(user_id, start_date, end_date);
     `);
 
-    // 2. Table relationnelle des notifications locales persistées
-    //    Stocke les alertes budgétaires (80%, 100%, fin de période) avec statut lu/non lu
+    // 2. Table relationnelle des notifications locales persistées (`notification`) :
+    //    Stocke les alertes budgétaires (seuils 80%, 100%, bilans de fin de période) avec titre,
+    //    justification, action recommandée et drapeau `is_read` (lu/non lu).
+    //    Alimente l'écran `notifications.tsx` et la pastille numérique sur l'icône cloche de l'accueil.
     db.execSync(`
       CREATE TABLE IF NOT EXISTS notification (
         id                 TEXT PRIMARY KEY,
@@ -822,7 +863,7 @@ function initialiserComptesDepart(): void {
 
   // Peuplement complet pour Ines Ben Ali (Catégories allouées, Budget 1200 DT, Produits, Dépenses)
   if (inesId > 0) {
-    // S'assurer que les tables budget et envelope sont créées
+    // S'assurer que les tables `budget` (périodes libres) et `envelope` (enveloppes par catégorie) existent pour ce compte
     db.execSync(`
       CREATE TABLE IF NOT EXISTS budget (
         id           INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -897,7 +938,9 @@ function initialiserComptesDepart(): void {
  */
 function creerVuesDeRetroCompatibilite(): void {
   try {
-    // 1. Table magasins pour éviter toute absence de table
+    // 1. Table `magasins` : référentiel des enseignes commerciales tunisiennes par défaut
+    //    (Carrefour, Monoprix, Mg, Épicerie du coin) + magasins créés par l'utilisateur.
+    //    Alimente les suggestions de magasins dans `nouvel-achat.tsx` et la comparaison dans `comparer-prix.tsx`.
     db.execSync(`
       CREATE TABLE IF NOT EXISTS magasins (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -909,7 +952,10 @@ function creerVuesDeRetroCompatibilite(): void {
       INSERT OR IGNORE INTO magasins (id, nom) VALUES (4, 'Épicerie du coin');
     `);
 
-    // 2. Vue utilisateurs + triggers
+    // 2. Vue `utilisateurs` + déclencheurs (`trg_utilisateurs_insert`, `trg_utilisateurs_update`, `trg_utilisateurs_delete`) :
+    //    Expose la table physique `user` sous les anciens noms de colonnes français (`nom`, `mot_de_passe`, etc.)
+    //    et redirige automatiquement toute insertion, modification ou suppression vers `user`.
+    //    Garantit la rétro-compatibilité pour les écrans de connexion (`login.tsx`), profil et réglages.
     db.execSync(`
       CREATE VIEW IF NOT EXISTS utilisateurs AS
       SELECT
@@ -971,7 +1017,10 @@ function creerVuesDeRetroCompatibilite(): void {
       END;
     `);
 
-    // 3. Vue categories + triggers
+    // 3. Vue `categories` + déclencheurs (`trg_categories_insert`, `trg_categories_update`) :
+    //    Projette la table `category` avec des alias français (`nom`, `icone`, `pourcentage_defaut`,
+    //    `est_defaut`, `est_visible`, `est_systeme`) et intercepte les écritures `INSTEAD OF`.
+    //    Alimente les requêtes historiques des sélecteurs de catégories (`gerer-categories.tsx`, `onboarding.tsx`).
     db.execSync(`
       CREATE VIEW IF NOT EXISTS categories AS
       SELECT
@@ -1014,7 +1063,10 @@ function creerVuesDeRetroCompatibilite(): void {
       END;
     `);
 
-    // 4. Vue produits + triggers (sécurisé : ne touche pas si c'est une TABLE physique)
+    // 4. Vue `produits` + déclencheurs (`trg_produits_insert`, `trg_produits_update`, `trg_produits_delete`) :
+    //    Projette la table `product` vers les anciens alias (`nom`, `marque`, `unite`, `categorie_id`,
+    //    `created_by`, `photo_uri`) uniquement si aucune table physique `produits` n'existe encore.
+    //    Alimente le catalogue produits (`(tabs)/produits.tsx`, `nouveau-produit.tsx`, `produit/[id].tsx`).
     const typeProduitsBD = db.getFirstSync<{ type: string }>(
       `SELECT type FROM sqlite_master WHERE name = 'produits'`
     );
@@ -1072,9 +1124,14 @@ function creerVuesDeRetroCompatibilite(): void {
       `);
     }
 
-    // 5. Vue achats + trigger (sécurisé : ne touche pas si c'est une TABLE physique)
-    // Si achats est une table physique, migrate.ts la renommera en achats_old
-    // et créera la vue propre — on saute ici pour éviter le conflit
+    // 5. Vue unifiée `achats` + déclencheur `trg_achats_insert` :
+    //    Fusionne par `UNION ALL` les achats d'articles (`purchase`) et les dépenses directes (`expense`,
+    //    décalées de +1 000 000 sur `id` pour éviter toute collision de clé primaire).
+    //    À l'insertion, `trg_achats_insert` oriente vers `purchase` si `produit_id` est renseigné,
+    //    sinon vers `expense`. Alimente l'historique global (`(tabs)/index.tsx`, `(tabs)/calendrier.tsx`,
+    //    `(tabs)/analyses.tsx` et `comparer-prix.tsx`).
+    //    Note : si `achats` est encore une table physique, `migrate.ts` la renomme en `achats_old`
+    //    et crée la vue propre — on saute ici pour éviter tout conflit.
     const typeAchatsBD = db.getFirstSync<{ type: string }>(
       `SELECT type FROM sqlite_master WHERE name = 'achats'`
     );
@@ -1146,7 +1203,16 @@ function creerVuesDeRetroCompatibilite(): void {
       `);
     }
 
-    // 6. Vues monthly_budgets, category_budgets, reglages_points, alertes_log
+    // 6. Vues et déclencheurs de rétro-compatibilité pour les budgets, barèmes et alertes :
+    //    - `monthly_budgets` (+ `trg_monthly_budgets_insert` / `trg_monthly_budgets_update`) :
+    //      mappe `month_budget` (plafond mensuel et état d'évaluation) pour d'éventuelles requêtes héritées.
+    //    - `category_budgets` (+ `trg_category_budgets_insert` / `trg_category_budgets_delete`) :
+    //      joint `category_budget` et `month_budget` pour exposer les enveloppes mensuelles par catégorie.
+    //    - `reglages_points` (+ `trg_reglages_points_update`) :
+    //      expose la table `settings` sous les alias français du barème de points et seuils de niveaux
+    //      alimentant l'écran `points.tsx`.
+    //    - `alertes_log` (+ `trg_alertes_log_insert`) :
+    //      expose `alert_log` pour tracer et éviter le ré-affichage des alertes 80% et 100%.
     db.execSync(`
       CREATE VIEW IF NOT EXISTS monthly_budgets AS
       SELECT

@@ -15,31 +15,40 @@
  * il calibre ses rayons de courses et ses postes de dépenses préférés en quelques secondes.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN POUR L'UTILISATEUR :
- * - Étape 1 : Surtitre '01 / 03 · BIENVENUE', grand cartouche vert forêt avec icône feuille menthe (#D9F0E4),
+ * - Étape 1 : Surtitre '01 / 03 · BIENVENUE', grand cartouche vert forêt avec icône feuille menthe (#D9EEDD),
  *   trois cartes d'exemples de transactions et un bouton 'Choisir mes catégories'.
  * - Étape 2 : Surtitre '02 / 03 · CHOISISSEZ CE QUE VOUS SUIVEZ', grille complète des catégories tunisiennes
  *   avec boutons tactiles 'Choisir' ou '✓ Sélectionné' et bouton vert 'Vérifier mes catégories (X)'.
  * - Étape 3 : Surtitre '03 / 03 · RÉCAPITULATIF', liste élégante de toutes les catégories validées avec coches vertes '✓',
  *   bannière d'aide bleue sur le budget, bouton vert 'Aller à l'accueil' et bouton 'Modifier ma sélection'.
+ *
+ * LIBRAIRIES ET COMPOSANTS UTILISÉS :
+ * - `@expo/vector-icons` (`Ionicons`) : jeu d'icônes vectorielles utilisé par les lignes d'exemples et de récapitulatif.
+ * - `expo-router` (`useRouter`) : redirection finale vers `/(tabs)` une fois l'onboarding enregistré.
+ * - `react` (`useState`) : suivi de l'étape active (`1 | 2 | 3`) et de la liste d'IDs de catégories cochées.
+ * - `react-native` (`Text`, `TouchableOpacity`, `View`) : mise en page du hero banner vert forêt `#112B28`, texte blanc et conteneurs d'alignement RTL.
+ * - `MasroufLogo`, `TransactionRow`, `CategoryPicker`, `Screen` : logo menthe, lignes exemples/confirmées, grille interactive de catégories et en-tête de navigation.
+ * - `AlertBanner`, `Body`, `Button`, `Eyebrow`, `SectionTitle` : bannière bleue d'information, titres d'étapes et boutons d'action.
+ * - `colors`, `useStore`, `useTranslation`, `getCategoryIcon` : palette, écriture dans SQLite (`completeOnboarding`), i18n RTL et résolution d'icônes par catégorie.
  */
 
-// Icônes vectorielles Ionicons pour les boutons et puces
+// Icônes vectorielles Ionicons (fournissent les pictogrammes affichés dans les lignes d'exemples et de validation)
 import { Ionicons } from '@expo/vector-icons';
-// Hook de navigation impérative Expo Router
+// Hook de navigation impérative Expo Router : redirige vers `/(tabs)` lorsque l'onboarding est terminé
 import { useRouter } from 'expo-router';
-// React core et hook de gestion d'état d'étape
+// React core et hook `useState` : gèrent l'étape affichée (1, 2 ou 3) et les identifiants de catégories cochés
 import React, { useState } from 'react';
-// Composants de base React Native pour le texte et les conteneurs
+// Composants de base React Native : `View` forme le cartouche vert forêt `#112B28` de l'étape 1 et `Text` affiche le message d'accroche blanc
 import { Text, TouchableOpacity, View } from 'react-native';
-// Logo officiel Masrouf vectoriel botanique
+// Logo officiel Masrouf vectoriel botanique (affiché en variante claire `mint` dans le grand bandeau vert de l'étape 1)
 import { MasroufLogo } from '@/components/MasroufLogo';
-// Ligne récapitulative stylisée avec icône et libellé
+// Ligne stylisée avec icône, libellé et montant ou coche de confirmation (utilisée en exemples à l'étape 1 et en récapitulatif à l'étape 3)
 import { TransactionRow } from '@/components/Cards';
-// Sélecteur visuel de catégories réutilisable
+// Sélecteur visuel interactif affichant toutes les catégories sous forme de grille tactile à l'étape 2
 import { CategoryPicker } from '@/components/CategoryPicker';
-// Conteneur d'écran avec retour conditionnel
+// Conteneur d'écran défilable gérant le titre dynamique et la flèche retour aux étapes 2 et 3
 import { Screen } from '@/components/Screen';
-// Composants atomiques d'interface utilisateur
+// Composants atomiques affichés à l'écran : bannière bleue (`AlertBanner`), surtitres (`Eyebrow`), titres (`SectionTitle`), texte (`Body`) et boutons (`Button`)
 import {
   AlertBanner,
   Body,
@@ -47,13 +56,13 @@ import {
   Eyebrow,
   SectionTitle,
 } from '@/components/ui';
-// Constantes de thème (couleurs vert forêt, blanc, menthe)
+// Constantes de thème (couleurs vert forêt `#112B28` et blanc `#FFFFFF` pour le hero banner)
 import { colors } from '@/constants/theme';
-// Magasin d'état global connecté à SQLite
+// Magasin d'état global connecté à SQLite (fournit `db.categories`, `me` et `actions.completeOnboarding`)
 import { useStore } from '@/state/store';
-// Système d'internationalisation et détection du sens d'écriture RTL
+// Système d'internationalisation (`t`), détection RTL (`isRTL`) et traduction des noms de catégories (`traduireCategorie`)
 import { useTranslation } from '@/utils/i18n';
-// Résolveur d'icône représentative par catégorie
+// Résolveur d'icône représentative associant à chaque catégorie une icône Ionicons adaptée (voiture, panier, reçu...)
 import { getCategoryIcon } from '@/utils/categoryIcons';
 
 /**
@@ -76,27 +85,32 @@ export default function OnboardingScreen() {
 
   // État local : numéro de l'étape en cours (1: Découverte, 2: Sélection, 3: Récapitulatif)
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  // État local : tableau des identifiants des catégories sélectionnées
+  // État local : tableau des identifiants des catégories cochées (pré-rempli si déjà enregistrées sur le profil `me`)
   const [selected, setSelected] = useState<string[]>(
     me?.categoryIds && me.categoryIds.length > 0 ? me.categoryIds : []
   );
 
   /**
    * MISSION DE LA FONCTION :
-   * Basculer l'état coché / décoché d'une catégorie donnée.
+   * Basculer l'état coché / décoché d'une catégorie donnée lors du clic dans la grille `CategoryPicker`.
    */
   const toggle = (id: string) =>
     setSelected((prev) =>
       prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
     );
 
-  // Filtrage des objets de catégories réels de la base SQLite correspondant aux IDs sélectionnés
+  // Filtrage des objets catégories complets issus de SQLite correspondant aux IDs cochés (utilisé pour le récapitulatif de l'étape 3)
   const chosen = db.categories.filter((c) => selected.includes(c.id));
 
   /**
    * MISSION DE LA FONCTION :
    * Finaliser le parcours d'onboarding et enregistrer définitivement la sélection dans SQLite.
-   * Redirige l'utilisateur (parent ou standard) vers son tableau de bord principal.
+   *
+   * RÔLE DANS L'APPLICATION :
+   * Appelle `actions.completeOnboarding(selected)` qui marque `onboarded = 1` et attache les catégories à l'utilisateur.
+   *
+   * CE QUI EST AFFICHÉ À L'ÉCRAN :
+   * Redirige immédiatement l'utilisateur (`user`, `parent` ou `child`) vers son tableau de bord principal `/(tabs)`.
    */
   const finish = () => {
     // Écriture synchrone dans SQLite via le store
@@ -122,7 +136,7 @@ export default function OnboardingScreen() {
   };
 
   return (
-    // Conteneur d'écran principal : gère le bouton retour aux étapes 2 et 3
+    // Conteneur d'écran principal : masque la barre d'en-tête à l'étape 1 (`plain`) et affiche le bouton retour aux étapes 2 et 3
     <Screen
       title={getTitle()}
       back={step > 1}
@@ -139,7 +153,7 @@ export default function OnboardingScreen() {
             01 / 03 · {t('onboarding_intro').toUpperCase()}
           </Eyebrow>
 
-          {/* Grand cartouche hero banner vert forêt avec feuille menthe */}
+          {/* Grand cartouche hero banner vert forêt (#112B28) de 248px avec logo menthe et message personnalisé (spécifique si profil Enfant) */}
           <View
             style={{
               backgroundColor: colors.forest,
@@ -152,7 +166,7 @@ export default function OnboardingScreen() {
           >
             {/* Logo officiel Masrouf vectoriel en variante menthe pour fond sombre */}
             <MasroufLogo size={48} variant="mint" />
-            {/* Message d'accroche chaleureux en lettres blanches adapté au profil */}
+            {/* Message d'accroche chaleureux en lettres blanches : message d'argent de poche si rôle `child`, sinon message général */}
             <Text
               style={{
                 color: colors.white,
@@ -178,7 +192,7 @@ export default function OnboardingScreen() {
             {t('onboarding_decouvrez')}
           </Body>
 
-          {/* Trois lignes d'exemples concrets illustrant le suivi des dépenses et du prix unitaire */}
+          {/* Trois cartes exemples illustrant : 1) courses alimentaires, 2) baisse de prix unitaire, 3) dépense transport */}
           <TransactionRow
             title={traduireCategorie('Alimentation')}
             detail={t('onboarding_cat_desc')}
@@ -201,7 +215,7 @@ export default function OnboardingScreen() {
             icon="car-outline"
           />
 
-          {/* Bouton vert forêt pour avancer vers le choix des catégories */}
+          {/* Bouton vert forêt pour avancer vers l'étape 2 (choix des catégories) */}
           <Button label={t('choisir_categories')} onPress={() => setStep(2)} />
         </>
       )}
@@ -216,7 +230,7 @@ export default function OnboardingScreen() {
             02 / 03 · {t('choisir_ce_que_vous_suivez').toUpperCase()}
           </Eyebrow>
 
-          {/* Titre de la section de sélection des catégories */}
+          {/* Conteneur d'en-tête aligné selon le sens RTL/LTR pour le titre de la grille de catégories */}
           <View
             style={{
               flexDirection: isRTL ? 'row-reverse' : 'row',
@@ -236,14 +250,14 @@ export default function OnboardingScreen() {
             {t('changer_a_tout_moment')}
           </Body>
 
-          {/* Sélecteur de catégories : affiche uniquement les catégories existantes */}
+          {/* Grille interactive de catégories permettant de cocher/décocher librement chaque poste */}
           <CategoryPicker
             categories={db.categories}
             selected={selected}
             onToggle={toggle}
           />
 
-          {/* Bouton vert de transition vers le récapitulatif avec compteur d'éléments */}
+          {/* Bouton vert de transition vers le récapitulatif avec compteur dynamique (désactivé si aucune catégorie cochée) */}
           <View style={{ marginTop: 12 }}>
             <Button
               label={t('verifier_categories', { count: selected.length })}
@@ -272,14 +286,14 @@ export default function OnboardingScreen() {
             {t('categories_selectionnees_compte', { count: selected.length })}
           </Body>
 
-          {/* Liste récapitulative : chaque catégorie sélectionnée est confirmée par une coche verte vectorielle */}
+          {/* Liste récapitulative : chaque catégorie sélectionnée est affichée avec son icône dédiée et une coche verte vectorielle */}
           {chosen.map((c) => (
             <TransactionRow
               // Clé unique React
               key={c.id}
               // Nom traduit de la catégorie
               title={traduireCategorie(c.name)}
-              // Description du type de catégorie
+              // Description du type de catégorie (Produit ou Dépense)
               detail={
                 c.kind === 'product'
                   ? t('categorie_produit')
@@ -299,7 +313,7 @@ export default function OnboardingScreen() {
             detail={t('definir_depuis_accueil')}
           />
 
-          {/* Bouton vert forêt : validation finale vers l'accueil */}
+          {/* Bouton vert forêt : enregistre la sélection et ouvre le tableau de bord */}
           <Button
             label={t('aller_a_accueil')}
             onPress={finish}
