@@ -388,6 +388,52 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
   return { amount: 0, hasAmount: false, matchedText: '' };
 }
 
+const QUANTITY_WORD_PATTERN =
+  '(?:\\d+(?:[.,]\\d+)?|un|une|deux|trois|quatre|cinq|six|sept|huit|neuf|dix|one|a|an|two|three|four|five|six|seven|eight|nine|ten|واحد|واحدة|زوز|اثنين|إثنين|اثنتين|اثنان|ثلاثة|ثلاث|أربعة|اربعة|أربع|خمس|خمسة|ستة|سبعة|ثمانية|تسعة|عشرة)';
+const QUANTITY_UNIT_PATTERN =
+  '(?:kilograms?|kilogrammes?|kilos?|kg|millilitres?|milliliters?|ml|litres?|liters?|l|grammes?|grams?|g|pieces?|pièces?|unités?|units?|items?|bouteilles?|bottles?|كيلوغرامات?|كيلوغرام|كيلو|غرامات?|غرام|لترات?|لتر|ليتر|حبات|حبة|قطع|قطعة)';
+const QUANTITY_UNIT_REGEX = new RegExp(
+  `(^|[\\s،,])(${QUANTITY_WORD_PATTERN})\\s*(${QUANTITY_UNIT_PATTERN})(?=$|[\\s،,.])`,
+  'giu'
+);
+
+const QUANTITY_WORD_VALUES: Record<string, number> = {
+  un: 1, une: 1, a: 1, an: 1, one: 1, deux: 2, two: 2, trois: 3, three: 3,
+  quatre: 4, four: 4, cinq: 5, five: 5, six: 6, sept: 7, seven: 7,
+  huit: 8, eight: 8, neuf: 9, nine: 9, dix: 10, ten: 10,
+  واحد: 1, واحدة: 1, زوز: 2, اثنين: 2, إثنين: 2, اثنتين: 2, اثنان: 2,
+  ثلاثة: 3, ثلاث: 3, أربعة: 4, اربعة: 4, أربع: 4, خمس: 5, خمسة: 5,
+  ستة: 6, سبعة: 7, ثمانية: 8, تسعة: 9, عشرة: 10,
+};
+
+function normalizePurchaseUnit(value: string): string {
+  const unit = value.toLocaleLowerCase();
+  if (/^(kg|kilo|kilos|kilogram|kilograms|kilogramme|kilogrammes|كيلوغرام|كيلوغرامات|كيلو)$/u.test(unit)) return 'kg';
+  if (/^(ml|millilitre|millilitres|milliliter|milliliters)$/u.test(unit)) return 'ml';
+  if (/^(l|litre|litres|liter|liters|لترات|لتر|ليتر)$/u.test(unit)) return 'L';
+  if (/^(g|gram|grams|gramme|grammes|غرام|غرامات)$/u.test(unit)) return 'g';
+  if (/^(piece|pieces|pièce|pièces|unité|unités|unit|units|item|items|bouteille|bouteilles|bottle|bottles|حبة|حبات|قطعة|قطع)$/u.test(unit)) return 'pièce';
+  return 'pièce';
+}
+
+/** Extracts a physical purchase quantity while leaving price extraction to the existing amount parser. */
+export function extractPurchaseQuantity(text: string): { quantity: number; unit: string } {
+  QUANTITY_UNIT_REGEX.lastIndex = 0;
+  const match = QUANTITY_UNIT_REGEX.exec(normalizeDigits(text));
+  if (!match) return { quantity: 1, unit: 'pièce' };
+
+  const rawQuantity = match[2].toLocaleLowerCase();
+  const numericQuantity = Number.parseFloat(rawQuantity.replace(',', '.'));
+  const quantity = Number.isFinite(numericQuantity)
+    ? numericQuantity
+    : QUANTITY_WORD_VALUES[rawQuantity] ?? 1;
+  return { quantity: Math.max(0.01, quantity), unit: normalizePurchaseUnit(match[3]) };
+}
+
+function removePurchaseQuantity(text: string): string {
+  return text.replace(new RegExp(QUANTITY_UNIT_REGEX.source, QUANTITY_UNIT_REGEX.flags), ' ');
+}
+
 /**
  * MISSION DE LA FONCTION : extractStore
  *   Tente d'extraire le magasin ou commerce mentionné dans la phrase (FR, AR, EN).
@@ -404,7 +450,18 @@ export function extractStore(text: string): string {
   if (lower.includes('صيدلية') || lower.includes('pharmacie') || lower.includes('pharmacy')) return 'Pharmacie';
   if (lower.includes('عطار') || lower.includes('epicerie') || lower.includes('grocery')) return 'Épicerie du quartier';
   if (lower.includes('سوق') || lower.includes('marche') || lower.includes('market')) return 'Marché central';
-  // Libellé générique si aucune enseigne connue n'a été mentionnée
+  const mentionedStore = text.match(
+    /(?:chez|au magasin|at|from|from the shop|in|dans|في|من|عند)\s+([^\s,.;!?]+(?:\s+[^\s,.;!?]+){0,2})/iu
+  )?.[1]
+    ?.replace(/\s+(?:pour|for|à|a|at|with|بـ?)\s+.*$/iu, '')
+    .trim();
+  if (mentionedStore) {
+    return mentionedStore
+      .split(/\s+/)
+      .map((part) => part.charAt(0).toLocaleUpperCase() + part.slice(1))
+      .join(' ');
+  }
+  // Libellé générique si aucun magasin n'a été mentionné
   return 'Commerce';
 }
 
@@ -423,6 +480,9 @@ export function extractPurchaseName(
   if (!text || !text.trim()) return '';
 
   let cleaned = normalizeDigits(text.trim());
+
+  // Retire la quantité physique (« deux kilos », « 2 kg », « زوز كيلو ») du nom du produit.
+  cleaned = removePurchaseQuantity(cleaned);
 
   // 1. Suppression du montant textuel détecté s'il est fourni
   if (matchedAmountText && matchedAmountText.trim()) {
@@ -806,9 +866,10 @@ export function parseVoiceInput(
   const isUncertain = matchResult.isUncertain;
 
   // 8. Extraction du magasin et des détails pour un achat
-  const store = type === 'purchase' ? extractStore(lowerCombined) : undefined;
-  const quantity = type === 'purchase' ? 1 : undefined;
-  const unit = type === 'purchase' ? 'pièce' : undefined;
+  const store = type === 'purchase' ? extractStore(formattedTranscript) : undefined;
+  const purchaseQuantity = type === 'purchase' ? extractPurchaseQuantity(formattedTranscript) : undefined;
+  const quantity = purchaseQuantity?.quantity;
+  const unit = purchaseQuantity?.unit;
 
   // 9. Libellé de la transaction : le nom de l'achat doit obligatoirement être écrit dans son libellé
   let label = formattedTranscript || rawText;
