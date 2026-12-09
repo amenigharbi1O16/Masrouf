@@ -32,6 +32,9 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
+.env.*
+!.env.example
 .env*.local
 
 # typescript
@@ -58,6 +61,7 @@ example
 AGENTS.md
 RAPPORT_PROJET.md
 *.md
+!EXPLICATIONS_CODE.md
 !README.md
 !docs/EXPLICATIONS.md
 !docs/SCHEMA.md
@@ -65,3 +69,4 @@ RAPPORT_PROJET.md
 !docs/RAPPORT_VERIFICATION.md
 !docs/explications/
 !docs/explications/**
+!docs/VOICE_RECOGNITION.md

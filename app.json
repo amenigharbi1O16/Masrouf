@@ -22,7 +22,6 @@
         "VIBRATE",
         "RECEIVE_BOOT_COMPLETED",
         "CAMERA",
-        "RECORD_AUDIO",
         "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE"
       ],
@@ -49,7 +48,8 @@
         "expo-image-picker",
         {
           "photosPermission": "L'application a besoin d'accéder à vos photos pour illustrer vos produits.",
-          "cameraPermission": "L'application a besoin d'accéder à votre appareil photo pour photographier vos produits."
+          "cameraPermission": "L'application a besoin d'accéder à votre appareil photo pour photographier vos produits.",
+          "microphonePermission": false
         }
       ],
       [
@@ -61,18 +61,7 @@
       ],
       "expo-image",
       "expo-status-bar",
-      "expo-web-browser",
-      [
-        "expo-speech-recognition",
-        {
-          "microphonePermission": "Masrouf a besoin d'accéder au microphone pour enregistrer vos transactions à la voix.",
-          "speechRecognitionPermission": "Masrouf utilise la reconnaissance vocale pour transcrire vos phrases en achats ou dépenses.",
-          "androidSpeechServicePackages": [
-            "com.google.android.googlequicksearchbox",
-            "com.google.android.as"
-          ]
-        }
-      ]
+      "expo-web-browser"
     ],
     "experiments": {
       "typedRoutes": true,

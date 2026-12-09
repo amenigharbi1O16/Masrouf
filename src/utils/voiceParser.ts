@@ -50,6 +50,7 @@ const ARABIZI_VOCABULARY: Array<[RegExp, string]> = [
 
   // Produits alimentaires et courses
   [/\b7lib\b/gi, 'حليب'],
+  [/\btfe7a?\b/gi, 'تفاح'],
   [/\b(?:khobz|5obz)\b/gi, 'خبز'],
   [/\bma2?\b/gi, 'ماء'],
   [/\bl7am\b/gi, 'لحم'],
@@ -93,9 +94,22 @@ const ARABIZI_VOCABULARY: Array<[RegExp, string]> = [
 
   // Montants et devises
   [/\bdinars?\b/gi, 'دينار'],
+  [/\bdinnars?\b/gi, 'دينار'],
+  [/\bdinares?\b/gi, 'دينار'],
+  [/\bdinari\b/gi, 'دينار'],
   [/\bdinarat\b/gi, 'دنانير'],
   [/\bdnanir\b/gi, 'دنانير'],
+  [/\bwa7(?:ed|id)\b/gi, 'واحد'],
+  [/\bwa7da\b/gi, 'واحدة'],
   [/\bzouz\b/gi, 'زوز'],
+  [/\b(?:thletha|thlatha|thalatha)\b/gi, 'ثلاثة'],
+  [/\barba3a\b/gi, 'أربعة'],
+  [/\bkhamsa\b/gi, 'خمسة'],
+  [/\bsetta\b/gi, 'ستة'],
+  [/\bsab3a\b/gi, 'سبعة'],
+  [/\bthmenya\b/gi, 'ثمانية'],
+  [/\btes3a\b/gi, 'تسعة'],
+  [/\b3achra\b/gi, 'عشرة'],
   [/\balfin\b/gi, 'ألفين'],
   [/\belfin\b/gi, 'ألفين'],
   [/\balaf\b/gi, 'آلاف'],
@@ -133,7 +147,9 @@ export function detectLanguage(text: string): 'ar' | 'fr' | 'en' {
     '7lib', 'khobz', '5obz', 'l7am', 'djej', '7out', 'khodhra', '5odhra', 'ghalla', 'jben',
     'zit', 'skar', '9ahwa', 'tmate', 'tmatem', '9adhya', 'kosksi', 'yaghort',
     '3dham', 'fatoura', 'fatouret', 'dhaw', 'steg', 'sonede', 'flous',
-    'masrouf', 'alfin', 'elfin', 'alaf', 'dnanir', 'dinarat', 'zouz'
+    'masrouf', 'alfin', 'elfin', 'alaf', 'dnanir', 'dinarat', 'zouz', 'wa7ed', 'wa7id',
+    'wahed', 'wa7da', 'thletha', 'thlatha', 'thalatha', 'arba3a', 'khamsa', 'setta',
+    'sab3a', 'thmenya', 'tes3a', '3achra'
   ];
   if (arabiziIndicators.some((word) => new RegExp(`\\b${word}\\b`, 'i').test(lower))) {
     return 'ar';
@@ -188,9 +204,30 @@ export function detectLanguage(text: string): 'ar' | 'fr' | 'en' {
  */
 export function normalizeDigits(text: string): string {
   if (!text) return '';
-  return text
-    .replace(/[\u0660-\u0669]/g, (d) => String(d.charCodeAt(0) - 0x0660))
-    .replace(/[\u06F0-\u06F9]/g, (d) => String(d.charCodeAt(0) - 0x06f0));
+  const decimalZeroCodePoints = [
+    0x0030, 0x0660, 0x06f0, 0x07c0, 0x0966, 0x09e6, 0x0a66, 0x0ae6,
+    0x0b66, 0x0be6, 0x0c66, 0x0ce6, 0x0d66, 0x0de6, 0x0e50, 0x0ed0,
+    0x0f20, 0x1040, 0x1090, 0x17e0, 0x1810, 0x1946, 0x19d0, 0x1a80,
+    0x1a90, 0x1b50, 0x1bb0, 0x1c40, 0x1c50, 0xa620, 0xa8d0, 0xa900,
+    0xa9d0, 0xaa50, 0xabf0, 0xff10, 0x104a0, 0x10d30, 0x11066, 0x110f0,
+    0x11136, 0x111d0, 0x112f0, 0x11450, 0x114d0, 0x11650, 0x116c0,
+    0x11730, 0x118e0, 0x11950, 0x11c50, 0x11d50, 0x11da0, 0x16a60,
+    0x16ac0, 0x16b50, 0x1d7ce, 0x1d7d8, 0x1d7e2, 0x1d7ec, 0x1d7f6,
+  ];
+
+  return Array.from(text, (digit) => {
+    const codePoint = digit.codePointAt(0);
+    if (codePoint === undefined) return digit;
+    const zeroCodePoint = decimalZeroCodePoints.find(
+      (candidate) => codePoint >= candidate && codePoint <= candidate + 9
+    );
+    return zeroCodePoint === undefined ? digit : String(codePoint - zeroCodePoint);
+  }).join('');
+}
+
+function removeMatchedPhrase(text: string, phrase: string): string {
+  const escapedPhrase = phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(escapedPhrase, 'iu'), ' ');
 }
 
 // Préfixes numériques et unités qui ne doivent JAMAIS être transformés de chiffres en lettres arabizi
@@ -215,6 +252,11 @@ export function toArabicScript(text: string): string {
 
   // Convertit la préposition arabizi « b » placée devant un montant (« b 15 » -> « بـ 15 »)
   converted = converted.replace(/(?:^|\s)b-?(?=\s*\d)/gi, (m) => (m.startsWith(' ') ? ' بـ ' : 'بـ '));
+  // Même conversion lorsque le prix a été dicté en lettres arabes (« b khamsa » -> « بـ خمسة »).
+  converted = converted.replace(
+    /\bb(?=\s*(?:واحد|واحدة|زوز|اثنين|إثنين|ثلاثة|ثلاث|أربعة|اربعة|أربع|خمسة|خمس|ستة|سبعة|ثمانية|تسعة|عشرة|أحد عشر|اثنا عشر|خمسطاش|عشرين|ثلاثين|أربعين|اربعين|خمسين|ستين|سبعين|ثمانين|تسعين|مائة|مية)(?=\s|$))/gi,
+    'بـ'
+  );
 
   // 2. Remplacement des caractères arabizi UNIQUEMENT dans les mots alphabétiques (jamais dans les nombres)
   const parts = converted.split(/(\s+)/);
@@ -258,7 +300,7 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
   if (lower.includes('ألفين') || lower.includes('الفين')) {
     return { amount: 2.0, hasAmount: true, matchedText: 'ألفين' };
   }
-  if (lower.includes('زوز دينارات') || lower.includes('زوز دنانير') || lower.includes('دينارين') || lower.includes('ديناران')) {
+  if (lower.includes('زوز دينارات') || lower.includes('زوز دنانير') || lower.includes('زوز دينار') || lower.includes('دينارين') || lower.includes('ديناران')) {
     return { amount: 2.0, hasAmount: true, matchedText: 'دينارين' };
   }
   if (lower.includes('دينار واحد') || lower.includes('دينار برك')) {
@@ -287,14 +329,25 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     'ثلاثة آلاف': 3.0, 'اربعة آلاف': 4.0, 'أربعة آلاف': 4.0, 'خمسة آلاف': 5.0,
     'ستة آلاف': 6.0, 'سبعة آلاف': 7.0, 'ثمانية آلاف': 8.0, 'تسعة آلاف': 9.0, 'عشرة آلاف': 10.0,
     'ثلاثة دنانير': 3.0,
+    'ثلاثة دينار': 3.0,
+    'ثلاث دينار': 3.0,
     'أربعة دنانير': 4.0,
     'اربعة دنانير': 4.0,
+    'أربعة دينار': 4.0,
+    'اربعة دينار': 4.0,
     'خمسة دنانير': 5.0,
+    'خمسة دينار': 5.0,
+    'خمس دينار': 5.0,
     'ستة دنانير': 6.0,
+    'ستة دينار': 6.0,
     'سبعة دنانير': 7.0,
+    'سبعة دينار': 7.0,
     'ثمانية دنانير': 8.0,
+    'ثمانية دينار': 8.0,
     'تسعة دنانير': 9.0,
+    'تسعة دينار': 9.0,
     'عشرة دنانير': 10.0,
+    'عشرة دينار': 10.0,
     'أحد عشر دينار': 11.0,
     'اثنا عشر دينار': 12.0,
     'خمسطاش دينار': 15.0,
@@ -351,8 +404,58 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     }
   }
 
+  // Accept spoken amounts when a keyboard omits the French plural ending ("cinq dinar")
+  // or spells the Tunisian currency phonetically ("dinnar").
+  const singularCurrencyAmounts: Array<[string, number]> = [
+    ['un', 1], ['une', 1], ['one', 1], ['uno', 1], ['una', 1], ['um', 1], ['uma', 1], ['eins', 1], ['ein', 1],
+    ['deux', 2], ['two', 2], ['dos', 2], ['due', 2], ['dois', 2], ['zwei', 2],
+    ['trois', 3], ['three', 3], ['tres', 3], ['tre', 3], ['três', 3], ['drei', 3],
+    ['quatre', 4], ['four', 4], ['cuatro', 4], ['quattro', 4], ['quatro', 4], ['vier', 4],
+    ['cinq', 5], ['five', 5], ['cinco', 5], ['cinque', 5], ['fünf', 5], ['funf', 5],
+    ['six', 6], ['seis', 6], ['sei', 6],
+    ['sept', 7], ['seven', 7], ['siete', 7], ['sette', 7], ['sete', 7], ['sieben', 7],
+    ['huit', 8], ['eight', 8], ['ocho', 8], ['otto', 8], ['oito', 8], ['acht', 8],
+    ['neuf', 9], ['nine', 9], ['nueve', 9], ['nove', 9],
+    ['dix', 10], ['ten', 10], ['diez', 10], ['dieci', 10], ['dez', 10], ['zehn', 10],
+    ['onze', 11], ['eleven', 11], ['undici', 11], ['elf', 11],
+    ['douze', 12], ['twelve', 12], ['doce', 12], ['dodici', 12], ['doze', 12], ['zwölf', 12], ['zwolf', 12],
+    ['treize', 13], ['thirteen', 13], ['trece', 13],
+    ['quatorze', 14], ['fourteen', 14], ['catorce', 14],
+    ['quinze', 15], ['fifteen', 15], ['quince', 15], ['quindici', 15],
+    ['seize', 16], ['sixteen', 16],
+    ['dix-sept', 17], ['dix-sept', 17], ['seventeen', 17],
+    ['dix-huit', 18], ['eighteen', 18],
+    ['dix-neuf', 19], ['nineteen', 19],
+    ['vingt', 20], ['twenty', 20], ['veinte', 20], ['venti', 20], ['vinte', 20], ['zwanzig', 20],
+    ['vingt-et-un', 21], ['vingt et un', 21], ['twenty-one', 21], ['twenty one', 21], ['veintiuno', 21],
+    ['vingt-cinq', 25], ['vingt cinq', 25], ['twenty-five', 25], ['twenty five', 25], ['veinticinco', 25], ['venticinque', 25],
+    ['trente', 30], ['thirty', 30], ['treinta', 30], ['trenta', 30], ['trinta', 30], ['dreißig', 30], ['dreissig', 30],
+    ['quarante', 40], ['forty', 40], ['cuarenta', 40], ['quaranta', 40], ['quarenta', 40], ['vierzig', 40],
+    ['cinquante', 50], ['fifty', 50], ['cincuenta', 50], ['cinquanta', 50], ['fünfzig', 50], ['funfzig', 50],
+    ['soixante', 60], ['sixty', 60], ['sesenta', 60], ['sessanta', 60], ['sessenta', 60],
+    ['soixante-dix', 70], ['soixante dix', 70], ['seventy', 70], ['setenta', 70], ['settanta', 70],
+    ['quatre-vingt', 80], ['quatre-vingts', 80], ['eighty', 80], ['ochenta', 80], ['ottanta', 80],
+    ['quatre-vingt-dix', 90], ['quatre-vingt dix', 90], ['ninety', 90], ['noventa', 90], ['novanta', 90],
+    ['cent', 100], ['hundred', 100], ['cien', 100], ['ciento', 100], ['cento', 100], ['cem', 100], ['hundert', 100],
+    ['واحد', 1], ['واحدة', 1], ['زوز', 2], ['اثنين', 2], ['إثنين', 2],
+    ['ثلاثة', 3], ['ثلاث', 3], ['أربعة', 4], ['اربعة', 4], ['أربع', 4],
+    ['خمسة', 5], ['خمس', 5], ['ستة', 6], ['سبعة', 7], ['ثمانية', 8], ['تسعة', 9], ['عشرة', 10],
+    ['أحد عشر', 11], ['اثنا عشر', 12], ['خمسطاش', 15], ['عشرين', 20],
+    ['ثلاثين', 30], ['أربعين', 40], ['اربعين', 40], ['خمسين', 50], ['ستين', 60],
+    ['سبعين', 70], ['ثمانين', 80], ['تسعين', 90], ['مائة', 100], ['مية', 100],
+  ];
+  for (const [word, val] of singularCurrencyAmounts) {
+    const escapedWord = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const amountMatch = lower.match(
+      new RegExp(`(?:^|[^a-z])${escapedWord}\\s+(?:dinn?ar(?:s|es|i)?)(?=$|[^a-z])`, 'i')
+    );
+    if (amountMatch) {
+      return { amount: val, hasAmount: true, matchedText: amountMatch[0].trim() };
+    }
+  }
+
   // 5. Détection numérique standard en chiffres (ex: "20 DT", "15.500", "42 دينار", "30 TND")
-  const regexNum = /(\d+(?:[.,]\d+)?)\s*(?:دينار|دنانير|د\.ت|dt|tnd|dinars?)/i;
+  const regexNum = /(\d+(?:[.,]\d+)?)\s*(?:دينار(?:ات|ين)?|دنانير|د\.ت|dt|tnd|dinn?ar(?:s|es|i)?)/i;
   const match = lower.match(regexNum);
 
   if (match) {
@@ -369,6 +472,24 @@ export function extractAmount(text: string): { amount: number; hasAmount: boolea
     const rawVal = parseFloat(standaloneMatch[1].replace(',', '.'));
     if (!isNaN(rawVal) && rawVal > 0) {
       return { amount: rawVal, hasAmount: true, matchedText: standaloneMatch[0] };
+    }
+  }
+
+  // Prix prononcé en lettres après un marqueur de prix, même si le clavier omet le mot « dinar ».
+  const spokenPriceMatch = lower.match(
+    /(?:^|[\s،,;])(?:pour|for|por|para|per|für|at|price|prix|preis|costs?|coûte|coute|paid|spent|paye|payé|pague|pagado|cuesta|costó|costa|pagato|paguei|custa|custou|بسعر|بثمن|بقيمة|بـ?|ب)\s*(.+?)\s*[.,!?؟؛]*$/iu
+  );
+  const spokenPriceText = spokenPriceMatch?.[1]?.trim().replace(/\s+/g, ' ');
+  if (spokenPriceMatch && spokenPriceText) {
+    const matchedSpokenNumber = singularCurrencyAmounts.find(
+      ([word]) => word.toLocaleLowerCase() === spokenPriceText
+    );
+    if (matchedSpokenNumber) {
+      return {
+        amount: matchedSpokenNumber[1],
+        hasAmount: true,
+        matchedText: spokenPriceMatch[0].trim(),
+      };
     }
   }
 
@@ -486,7 +607,7 @@ export function extractPurchaseName(
 
   // 1. Suppression du montant textuel détecté s'il est fourni
   if (matchedAmountText && matchedAmountText.trim()) {
-    cleaned = cleaned.replace(normalizeDigits(matchedAmountText), ' ');
+    cleaned = removeMatchedPhrase(cleaned, normalizeDigits(matchedAmountText));
   }
 
   // Suppression des devises et chiffres résiduels (ex: "pour 45 dinars", "b- 2 dinars", "20 DT", etc.)
@@ -494,6 +615,8 @@ export function extractPurchaseName(
     .replace(/(?:pour|à|a|de|for|at|b-|بـ\s*|ب\s+)\s*\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)?/gi, ' ')
     .replace(/\b\d+(?:[.,]\d+)?\s*(?:dinars?|دنانير|دينار|د\.ت|dt|tnd)\b/gi, ' ')
     .replace(/\b(?:ألفين|الفين|زوز|آلاف|الاف)\b/gi, ' ');
+  // Retire la préposition de prix devenue orpheline après avoir extrait le montant.
+  cleaned = cleaned.replace(/\s+(?:pour|for|por|para|per|für|à|a|at|بـ?|ب|b)\s*[،,.;!?؛]*\s*$/iu, ' ');
 
   // 2. Suppression des magasins connus s'ils apparaissent
   if (matchedStore && matchedStore !== 'Commerce') {
@@ -506,10 +629,16 @@ export function extractPurchaseName(
   // 3. Suppression des marqueurs temporels (hier, today, البارح...)
   cleaned = cleaned.replace(/\b(?:hier|avant-hier|aujourd'hui|ce matin|yesterday|today|this morning|البارح|اليوم|أول البارح)\b/gi, ' ');
 
+  cleaned = cleaned.replace(
+    /(^|\s)(?:(?:ho|he|ich|i)\s+)?(?:compr(?:é|e|ei|ado|amos|ar)|comprato|acquistato|kauft(?:e|en|et)|kaufe|kaufte|gekauft)(?=$|[\s,.;!?])/giu,
+    '$1'
+  );
+
   if (lang === 'ar') {
     // Suppression des verbes et formules d'achat en arabe
     cleaned = cleaned
-      .replace(/\b(?:شريت|شرينا|اشتريت|شراء|خديت|مديت|قضيت)\b/g, ' ')
+      .replace(/(^|[\s،,])(?:شريت|شرينا|اشتريت|شراء|خديت|مديت|قضيت)(?=$|[\s،,])/gu, '$1')
+      .replace(/\s+(?:بـ?|ب)\s*[،,.;!?؛]*\s*$/gu, ' ')
       .replace(/^[\s،,و\-_]+/g, '')
       .replace(/[\s،,و\-_]+$/g, '')
       .trim();
@@ -532,8 +661,9 @@ export function extractPurchaseName(
 
   // Par défaut : Français
   cleaned = cleaned
-    .replace(/\b(?:j'ai\s+acheté|j'ai\s+achete|j'ai\s+pris|achat\s+de|achat\s+d'|achat|acheté|achete|acheter|j'ai\s+payé|j'ai\s+paye|payé|paye|pris)\b/gi, ' ')
-    .replace(/^\s*(?:du|de\s+la|des|d'|d’|un|une|le|la|les)\s+/gi, '')
+    .replace(/j['’]ai\s+acheté/gi, ' ')
+    .replace(/\b(?:j'ai\s+acheté|j'ai\s+achete|j\s+ai\s+acheté|j\s+ai\s+achete|j'ai\s+pris|achat\s+de|achat\s+d'|achat|acheté|achete|acheter|j'ai\s+payé|j'ai\s+paye|payé|paye|pris)\b/gi, ' ')
+    .replace(/^\s*(?:du|de\s+la|des|de|d'|d’|un|une|le|la|les)\s+/gi, '')
     .replace(/^[\s,.\-_]+/g, '')
     .replace(/[\s,.\-_]+$/g, '')
     .trim();
@@ -561,7 +691,7 @@ export function extractExpenseName(
   let cleaned = normalizeDigits(text.trim());
   // Retire le fragment numérique déjà extrait
   if (matchedAmountText && matchedAmountText.trim()) {
-    cleaned = cleaned.replace(normalizeDigits(matchedAmountText), ' ');
+    cleaned = removeMatchedPhrase(cleaned, normalizeDigits(matchedAmountText));
   }
   // Supprime les montants et unités monétaires résiduels
   cleaned = cleaned

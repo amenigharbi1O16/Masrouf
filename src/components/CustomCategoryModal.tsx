@@ -403,11 +403,11 @@ export function CustomCategoryModal({
         if (!res.ok || !res.data) {
           setError(
             res.error ||
-              tr(
-                'Erreur lors de la création de la catégorie.',
-                'حدث خطأ أثناء إنشاء الفئة.',
-                'Error creating the category.'
-              )
+            tr(
+              'Erreur lors de la création de la catégorie.',
+              'حدث خطأ أثناء إنشاء الفئة.',
+              'Error creating the category.'
+            )
           );
           setBusy(false);
           return;

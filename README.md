@@ -1,6 +1,6 @@
 # Masrouf — Application Mobile React Native (Expo 58)
 
-Application de gestion budgétaire personnelle et familiale **100 % hors-ligne** (Français, Arabe RTL, Anglais — **822 clés**) construite avec **Expo ~58.0.26**, **React Native 0.88.1**, **TypeScript ~6.0.3**, **Expo Router ~58.0.32** et **SQLite (`expo-sqlite ~58.0.18`)**.
+Application de gestion budgétaire personnelle et familiale **locale** (Français, Arabe RTL, Anglais — **822 clés**) construite avec **Expo ~58.0.26**, **React Native 0.88.1**, **TypeScript ~6.0.3**, **Expo Router ~58.0.32** et **SQLite (`expo-sqlite ~58.0.18`)**. Les transactions et données restent dans SQLite.
 
 ## Documentation Technique Complète (`../docs/`)
 
@@ -19,3 +19,7 @@ npm install
 npx expo start
 npx tsc --noEmit
 ```
+
+## Saisie vocale
+
+Le bouton micro de l'accueil ouvre la saisie vocale; le champ phrase reçoit automatiquement le focus et affiche le clavier. Touchez le micro du clavier pour dicter. Masrouf analyse le texte reçu et affiche un aperçu à confirmer. Il n'y a ni enregistrement audio dans Masrouf ni backend de transcription. La dictée dépend du clavier installé. Consultez [`docs/VOICE_RECOGNITION.md`](docs/VOICE_RECOGNITION.md).

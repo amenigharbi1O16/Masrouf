@@ -4,45 +4,39 @@
  * COMPOSANT : VoiceTransactionModal (Modal Interactif de Transaction Vocale Intelligente)
  *
  * MISSION DU FICHIER :
- * Permettre à tout profil (Utilisateur standard, Parent, Enfant) d'enregistrer des opérations à la voix ou par saisie assistée :
- * 1. Animation microphone pulsante (halo vert turquoise au repos -> rouge framboise en écoute avec zoom 1 -> 1.25 -> 1).
- * 2. Reconnaissance vocale réelle et adaptative selon la plateforme :
- *    - Sur mobile natif (Android / iOS Dev Build) : `expo-speech-recognition` via `@/utils/speechRecognition` avec gestion des permissions micro et événements temps réel.
- *    - Sur navigateur Web : Web Speech API (`SpeechRecognition` / `webkitSpeechRecognition`) avec résultats intermédiaires et repli automatique `ar-TN -> ar-SA -> ar`.
- *    - En absence de module natif micro (ex. Expo Go sans Dev Build) : message explicite guidant l'utilisateur sans simulation trompeuse.
- * 3. Sélecteur de langue vocale (Auto, FR, AR tunisien `ar-TN`, EN `en-US`) et détection automatique + conversion arabizi -> arabe.
- * 4. 10 phrases d'essai prêtes à l'emploi couvrant achats, dépenses/factures, allocations enfants et dons caritatifs.
- * 5. Aperçu interactif 100 % modifiable avant validation, adapté au rôle (Parent vs Enfant/Utilisateur) :
- *    - Parent (`parent` / `admin`) : accès aux 3 types (Achat, Dépense, Don enfant) avec sélecteur d'enfant bénéficiaire.
- *    - Utilisateur standard / Enfant : accès à Achat et Dépense (le bouton « Don enfant » est masqué ; si une allocation est saisie
- *      manuellement, le store la convertit en dépense directe dans la catégorie Enfants).
+ * Permettre à tout profil (Utilisateur standard, Parent, Enfant) de dicter une transaction avec le micro du clavier :
+ * 1. L'ouverture par le micro d'accueil focalise le champ phrase; le micro du clavier dicte le texte.
+ * 2. La langue parlée est choisie dans le clavier, puis le parseur Masrouf analyse le texte reçu.
+ * 3. Sélecteur de langue d'analyse (Auto, FR, AR, EN) avec conversion arabizi -> arabe pour l'analyse.
+ * 4. Exemples d'achats et de dépenses, sans opérations Don ni Allocation dans cette modale.
+ * 5. Aperçu interactif 100 % modifiable avant validation : Produit ou Dépense.
  *    - Modification du montant (DT), libellé, catégorie existante ou nouvelle (avec % d'allocation budgétaire), date, magasin, quantité et unité.
  * 6. Validation finale et écriture persistante dans SQLite via `actions.applyVoiceTransaction`.
  *
  * DANS QUOI CE FICHIER AIDE DANS L'APPLICATION :
  * Monté dans l'écran d'accueil (`src/app/(tabs)/index.tsx`) et ouvert par le bouton microphone flottant en bas de page.
- * Il réduit la friction de saisie en transformant une phrase naturelle (FR, AR, EN, Derja tunisienne) en écriture SQLite complète
- * (création automatique de catégorie et enveloppe budgétaire si besoin, produit + achat, dépense, allocation familiale ou don).
+ * Il réduit la friction de saisie en transformant une phrase dictée depuis le clavier (FR, AR, EN, Derja tunisienne)
+ * en aperçu de produit ou de dépense, enregistré dans SQLite uniquement après confirmation.
  *
  * CE QUI EST AFFICHÉ À L'ÉCRAN :
  * - Une feuille modale blanche glissant depuis le bas (`sheet`) sur un voile noir semi-transparent.
  * - Un en-tête RTL-adaptatif avec titre « Transaction vocale », consigne FR/AR/EN et bouton circulaire de fermeture.
- * - Une bannière rouge `AlertBanner` en cas d'erreur (micro refusé, silence, montant absent, enfant non choisi ou échec SQLite).
+ * - Une bannière rouge `AlertBanner` en cas de phrase vide, montant absent ou échec SQLite.
  * - Une rangée de 4 pastilles de langue (`✨ Auto`, `🇫🇷 Français`, `🇹🇳 العربية`, `🇬🇧 English`).
- * - Un bouton microphone circulaire centré (72x72) entouré d'un halo animé et suivi du texte d'état (« Appuyez pour parler » / « Écoute en cours... »).
+ * - Le champ de phrase reçoit automatiquement le focus à l'ouverture pour afficher le clavier et son micro de dictée.
  * - Une carte de transcription éditable avec badge de langue détectée (FR/AR/EN).
  * - Un bandeau horizontal défilant affichant les 10 puces d'exemples rapides.
  * - Dès qu'une phrase est analysée, une carte d'aperçu (`previewCard`) à bordure lavande contenant tous les champs modifiables
  *   et le bouton vert de confirmation finale, suivi d'une alerte native récapitulative en Dinars Tunisiens (DT).
  *
  * LIBRAIRIES ET COMPOSANTS UTILISÉS :
- * - `react` (`useEffect`, `useRef`, `useState`) : gestion des états de saisie/analyse, des références animation/Web Speech et des effets.
- * - `react-native` (`Alert`, `Animated`, `Modal`, `Platform`, `ScrollView`, `StyleSheet`, `Text`, `TextInput`, `TouchableOpacity`, `View`) :
- *   modale glissante, halo micro animé, détection Web vs Mobile, défilement, champs éditables et alerte de succès.
- * - `@expo/vector-icons` (`Ionicons`) : icônes du micro, fermeture, langue, type d'opération et puces enfants.
- * - `@/components/ui` (`AlertBanner`, `Button`, `Input`) : bannière d'erreur rouge et bouton de validation avec spinner (`Input` réexporté du kit UI).
- * - `@/constants/theme` (`colors`, `radius`) : couleurs de charte Masrouf (`forest`, `mint`, `white`, `gray`).
- * - `@/state/store` (`useStore`) : accès aux utilisateurs (`db.users`), catégories (`db.categories`), profil actif (`me`) et persistance SQLite (`actions.applyVoiceTransaction`).
+ * - `react` (`useEffect`, `useRef`, `useState`) : gestion des états de saisie/analyse, du focus et de l'animation.
+ * - `react-native` (`Alert`, `Keyboard`, `Modal`, `Platform`, `ScrollView`, `StyleSheet`, `Text`, `TextInput`, `TouchableOpacity`, `View`) :
+ *   modale glissante, clavier virtuel, défilement, champs éditables et alerte de succès.
+ * - `@expo/vector-icons` (`Ionicons`) : icônes du micro, fermeture, langue et type d'opération.
+ * - `@/components/ui` (`AlertBanner`, `Button`) : bannière d'erreur rouge et bouton de validation avec spinner.
+ * - `@/constants/theme` (`colors`) : couleurs de charte Masrouf (`forest`, `mint`, `white`, `gray`).
+ * - `@/state/store` (`useStore`) : accès aux catégories SQLite et à la persistance (`actions.applyVoiceTransaction`).
  * - `@/state/types` (`ParsedVoiceTransaction`) : contrat TypeScript de la transaction vocale analysée et éditable.
  * - `@/utils/format` (`formatTND`) : formatage du montant à 3 décimales en DT dans l'alerte de confirmation.
  * - `@/utils/i18n` (`useTranslation`) : traductions (`t`), inversion droite-à-gauche (`isRTL`) et langue d'interface active (`langue`).
@@ -53,19 +47,18 @@
 // IMPORTS ET DÉPENDANCES TECHNIQUES DE LA MODALE VOCALE
 // ============================================================================
 
-// Icônes vectorielles Ionicons : affiche la croix de fermeture, le micro actif/repos, le badge langue, l'étincelle aperçu, les icônes de type et les puces enfants
+// Icônes vectorielles Ionicons : affiche la croix de fermeture, le micro, le badge langue, l'étincelle aperçu et les icônes de type
 import { Ionicons } from '@expo/vector-icons';
-// React et hooks : `useCallback`/`useState`/`useRef`/`useEffect` gèrent états, références et cycle de vie micro
+// React et hooks : `useCallback`/`useState`/`useRef`/`useEffect` gèrent l'analyse et le focus du champ
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 // Primitifs visuels et natifs de React Native utilisés pour construire la feuille modale et ses contrôles
 import {
   // Affiche la boîte de dialogue native « Transaction enregistrée ! » avec montant formaté après écriture dans SQLite
   Alert,
-  // Pilote la pulsation en boucle (`pulseAnim`) du halo circulaire autour du bouton microphone pendant l'écoute
-  Animated,
+  Keyboard,
   // Affiche la modale glissante par-dessus l'écran d'accueil (`animationType="slide"`, fond transparent)
   Modal,
-  // Distingue Web / iOS / Android pour le comportement clavier et micro
+  // Ajuste le défilement quand le clavier virtuel est ouvert
   Platform,
   // Assure le défilement vertical du corps et le défilement horizontal des 10 exemples, des catégories et des enfants
   ScrollView,
@@ -75,18 +68,19 @@ import {
   Text,
   // Rend modifiables en direct la transcription vocale et chaque champ de l'aperçu (montant, libellé, catégorie, %, date, magasin, quantité, unité)
   TextInput,
-  // Boutons tactiles pour la croix de fermeture, les 4 pastilles langue, le bouton micro, les 10 exemples, les types, les catégories et les enfants
+  // Boutons tactiles pour la croix, les indices de langue, le micro, les exemples, les types et les catégories
   TouchableOpacity,
   // Conteneurs structurant le voile, la feuille blanche, l'en-tête, la zone micro, les cartes et les rangées de champs
   View,
 } from 'react-native';
+import type { TextInputInstance } from 'react-native';
 // Conteneur clavier sécurisé multi-plateforme (Android / iOS / Web) + direction LTR racine pour modales
 import { KeyboardModalContainer } from '@/components/KeyboardModalContainer';
-// Composants UI partagés : `AlertBanner` affiche les erreurs rouges en haut de modale, `Button` affiche le bouton principal de confirmation avec spinner (`Input` est importé du kit UI)
-import { AlertBanner, Button, Input } from '@/components/ui';
-// Charte graphique Masrouf : fournit `colors` (`forest`, `mint`, `white`, `gray`) pour le thème visuel (`radius` importé du module thème)
-import { colors, radius } from '@/constants/theme';
-// Magasin global : fournit `db` (utilisateurs et catégories SQLite), `me` (rôle parent/admin vs enfant/utilisateur) et `actions.applyVoiceTransaction` (persistance SQLite)
+// Composants UI partagés : `AlertBanner` affiche les erreurs rouges, `Button` affiche la validation avec spinner
+import { AlertBanner, Button } from '@/components/ui';
+// Charte graphique Masrouf
+import { colors } from '@/constants/theme';
+// Magasin global : fournit les catégories et l'action d'écriture SQLite
 import { useStore } from '@/state/store';
 // Type TypeScript structurant l'aperçu éditable (`type`, `amount`, `title`, `categoryId`, `date`, `recipientChildId`, `initialAllocationPercent`, etc.)
 import type { ParsedVoiceTransaction } from '@/state/types';
@@ -94,13 +88,7 @@ import type { ParsedVoiceTransaction } from '@/state/types';
 import { formatTND } from '@/utils/format';
 // Système d'internationalisation : fournit `t` (libellés traduits), `isRTL` (inversion arabe), `langue` et `traduireCategorie`
 import { useTranslation } from '@/utils/i18n';
-// Pont de reconnaissance vocale réel multi-plateforme (Android / iOS / Web)
-import {
-  SpeechErrorKind,
-  startRealSpeechRecognition,
-  VoiceLangPref,
-} from '@/utils/speechRecognition';
-// Moteur d'analyse vocale NLP : détecte la langue (`detectLanguage`), convertit l'arabizi en alphabet arabe (`toArabicScript`) et extrait la transaction (`parseVoiceInput`)
+// Moteur d'analyse NLP : détecte la langue, normalise l'arabizi et extrait la transaction
 import { detectLanguage, parseVoiceInput, toArabicScript } from '@/utils/voiceParser';
 
 /**
@@ -116,11 +104,7 @@ interface VoiceTransactionModalProps {
 }
 
 /**
- * Jeu des 10 phrases d'essai prêtes à l'emploi affichées en puces cliquables horizontales :
- * - 4 exemples d'achats (dialecte tunisien « ألفين », français et anglais)
- * - 2 exemples de dépenses/factures (arabe standard et anglais)
- * - 2 exemples d'allocations/dons à un enfant (arabe avec prénom « ليوسف » et français)
- * - 2 exemples de dons caritatifs (arabe et anglais)
+ * Phrases d'essai de produits et de dépenses affichées en puces horizontales.
  */
 const SAMPLE_PHRASES = [
   "شريت حليب وخبز بألفين", // 1. Arabe / Tunisien (Achat : 2 DT lait et pain)
@@ -129,16 +113,15 @@ const SAMPLE_PHRASES = [
   "J'ai acheté des courses pour 45 dinars", // 4. Français (Achat : 45 DT courses)
   "دفعت فاتورة الكهرباء 75 دينار", // 5. Arabe standard (Dépense : facture électricité 75 DT)
   "I paid the internet bill 30 dinars", // 6. Anglais (Dépense : facture internet 30 DT)
-  "أعطيت 20 دينار ليوسف مصروف", // 7. Arabe (Allocation / argent donné à l'enfant Youssef 20 DT)
-  "J'ai donné 25 DT à mon enfant", // 8. Français (Allocation / argent donné à un enfant 25 DT)
-  "تبرعت بـ 15 دينار للجمعية", // 9. Arabe (Don caritatif : 15 DT pour une association)
-  "Donation of 10 dinars for charity", // 10. Anglais (Don caritatif : 10 DT)
+  "J'ai payé une facture d'électricité de 75 dinars", // 7. Dépense en français
+  "دفعت فاتورة الإنترنت 30 دينار", // 8. Dépense en arabe
+  "I paid 12 dinars for transport", // 9. Expense in English
+  "خلصت عشرين دينار في الصيدلية", // 10. Dépense en Derja tunisienne
 ];
 
 /**
  * MISSION DU COMPOSANT : VoiceTransactionModal
- *   Fournit l'assistant complet de saisie vocale multilingue (Web Speech API sur Web, simulation
- *   assistée 3 s sur mobile natif), d'édition de l'aperçu selon le rôle et de persistance SQLite.
+ *   Focalise le champ à l'ouverture pour la dictée au clavier, l'édition de l'aperçu et la persistance SQLite après confirmation.
  */
 export function VoiceTransactionModal({
   visible,
@@ -146,7 +129,7 @@ export function VoiceTransactionModal({
   onSuccess,
 }: VoiceTransactionModalProps) {
   // Données globales (utilisateurs, catégories), utilisateur connecté (`me`) et actions d'écriture SQLite
-  const { db, me, actions } = useStore();
+  const { db, actions } = useStore();
   // Outils d'internationalisation : fonction de traduction `t`, direction `isRTL`, langue UI courante `langue` et traducteur catégorie
   const { t, isRTL, langue, traduireCategorie } = useTranslation();
 
@@ -154,147 +137,24 @@ export function VoiceTransactionModal({
   const tr = (fr: string, ar: string, en: string) =>
     langue === 'ar' ? ar : langue === 'en' ? en : fr;
 
-  // Enfants du foyer rattachés au parent connecté : alimente la détection automatique d'un prénom et la liste des puces bénéficiaires
-  const childrenList = db.users.filter(
-    (u) => u.role === 'child' && (u.parentId === me?.id || u.familyId === me?.familyId)
-  );
-  const isParentRole = me?.role === 'parent' || me?.role === 'admin';
-
-  // Langue vocale sélectionnée dans les 4 pastilles (`'auto'` suit `langue` pour le micro et laisse `detectLanguage` analyser le texte)
-  const [selectedVoiceLang, setSelectedVoiceLang] = useState<VoiceLangPref>('auto');
-  // Indique si la capture micro réelle est actuellement active
-  const [isListening, setIsListening] = useState(false);
+  // Langue choisie uniquement pour l'analyse locale; la dictée dépend du clavier du téléphone.
+  const [selectedVoiceLang, setSelectedVoiceLang] = useState<'auto' | 'fr' | 'ar' | 'en'>('auto');
   // Texte brut ou converti affiché dans la zone de transcription modifiable
   const [transcript, setTranscript] = useState('');
   // Objet structuré extrait par `parseVoiceInput` puis affiné tactilement par l'utilisateur (null tant qu'aucune phrase n'est analysée)
   const [parsed, setParsed] = useState<ParsedVoiceTransaction | null>(null);
   // Verrou de chargement affiché en spinner sur le bouton de confirmation pendant l'écriture SQLite
   const [busy, setBusy] = useState(false);
-  // Message d'erreur affiché dans `AlertBanner` (refus micro, silence, montant manquant, enfant non choisi ou erreur store)
+  // Message d'erreur affiché dans `AlertBanner` (phrase vide, montant manquant ou erreur store)
   const [error, setError] = useState('');
+  const transcriptInputRef = useRef<TextInputInstance>(null);
 
-  // Valeur animée de mise à l'échelle (1 -> 1.25 -> 1) du halo circulaire derrière le bouton microphone
-  const pulseAnim = useRef(new Animated.Value(1)).current;
-  // Contrôleur actif de session STT (`stop` / `abort`) sur Android, iOS et Web
-  const recognitionCtrlRef = useRef<{ stop: () => void; abort: () => void } | null>(null);
-  // Empêche un double démarrage simultané du micro pendant la demande de permission async
-  const startingRef = useRef(false);
-  // Suit si le composant est monté et si la modale est ouverte pour ignorer les événements tardifs
-  const activeModalRef = useRef(visible);
-  activeModalRef.current = visible;
-
-  /**
-   * Effet d'animation du microphone :
-   * Tant que `isListening` est vrai, fait pulser le cercle translucide en boucle infinie (600 ms d'expansion + 600 ms de retour).
-   * Dès que l'écoute s'arrête, réinitialise immédiatement l'échelle à 1.
-   */
+  // À l'ouverture, placer le curseur dans la phrase pour afficher directement le clavier.
   useEffect(() => {
-    if (isListening) {
-      const loop = Animated.loop(
-        Animated.sequence([
-          Animated.timing(pulseAnim, {
-            toValue: 1.25,
-            duration: 600,
-            useNativeDriver: true,
-          }),
-          Animated.timing(pulseAnim, {
-            toValue: 1,
-            duration: 600,
-            useNativeDriver: true,
-          }),
-        ])
-      );
-      loop.start();
-      return () => {
-        loop.stop();
-        pulseAnim.setValue(1);
-      };
-    }
-    pulseAnim.setValue(1);
-  }, [isListening, pulseAnim]);
-
-  // Nettoyage impératif : si la modale se ferme ou démonte, interrompre immédiatement toute capture vocale
-  useEffect(() => {
-    if (!visible) {
-      startingRef.current = false;
-      if (recognitionCtrlRef.current) {
-        try {
-          recognitionCtrlRef.current.abort();
-        } catch {}
-        recognitionCtrlRef.current = null;
-      }
-      setIsListening(false);
-    }
+    if (!visible) return;
+    const focusTimer = setTimeout(() => transcriptInputRef.current?.focus(), 350);
+    return () => clearTimeout(focusTimer);
   }, [visible]);
-
-  useEffect(() => {
-    return () => {
-      if (recognitionCtrlRef.current) {
-        try {
-          recognitionCtrlRef.current.abort();
-        } catch {}
-        recognitionCtrlRef.current = null;
-      }
-    };
-  }, []);
-
-  /**
-   * Traduit un code d'erreur de reconnaissance vocale en message clair dans la langue UI active.
-   */
-  const formatSpeechError = useCallback(
-    (kind: SpeechErrorKind, rawMessage?: string) => {
-      switch (kind) {
-        case 'not-allowed':
-          return tr(
-            "Autorisation d'accès au microphone refusée. Veuillez l'activer dans les paramètres de votre appareil.",
-            'تم رفض إذن الميكروفون. يرجى تفعيل إذن الوصول في إعدادات الجهاز.',
-            'Microphone permission denied. Please enable microphone access in your device settings.'
-          );
-        case 'no-speech':
-          return tr(
-            'Aucun son détecté. Veuillez parler distinctement près du microphone et réessayer.',
-            'لم يتم التقاط أي صوت. يرجى التحدث بوضوح قرب الميكروفون وإعادة المحاولة.',
-            'No speech was detected. Please speak clearly near the microphone and try again.'
-          );
-        case 'audio-capture':
-          return tr(
-            'Microphone indisponible ou déjà utilisé par une autre application.',
-            'الميكروفون غير متاح حالياً أو مستخدم من طرف تطبيق آخر.',
-            'Microphone is unavailable or currently in use by another app.'
-          );
-        case 'language-not-supported':
-          return tr(
-            'Cette langue vocale n’est pas installée sur le moteur vocal de cet appareil.',
-            'لغة التعرّف الصوتي المختارة غير مدعومة على هذا الجهاز.',
-            'The selected speech recognition language is not supported on this device.'
-          );
-        case 'network':
-          return tr(
-            'Service de reconnaissance vocale momentanément indisponible (vérifiez la connexion).',
-            'تعذر الاتصال بخدمة التعرّف الصوتي. يرجى التحقق من الشبكة والمحاولة مجدداً.',
-            'Speech recognition service network error. Please check your connection and try again.'
-          );
-        case 'unavailable':
-          if (rawMessage && rawMessage.trim()) {
-            return rawMessage;
-          }
-          return tr(
-            'Reconnaissance vocale native indisponible sur cet environnement. Utilisez un Build Développement Android/iOS ou le clavier vocal.',
-            'التعرّف الصوتي المباشر غير متاح في هذه البيئة. يرجى استخدام نسخة التطوير أو لوحة المفاتيح الصوتية.',
-            'Native speech recognition is unavailable in this environment. Use an Android/iOS Dev Build or keyboard dictation.'
-          );
-        case 'aborted':
-          return '';
-        default:
-          return tr(
-            'Impossible de capturer la voix. Veuillez réessayer.',
-            'تعذر التعرف على الصوت. يرجى إعادة المحاولة.',
-            'Unable to capture your voice. Please try again.'
-          );
-      }
-    },
-    [langue]
-  );
 
   /**
    * MISSION DE LA FONCTION : analyzeText
@@ -302,8 +162,7 @@ export function VoiceTransactionModal({
    *   convertit l'arabizi en alphabet arabe si la langue détectée est `'ar'` et pré-remplit la fiche d'aperçu modifiable.
    *
    * CE QUI EST AFFICHÉ À L'ÉCRAN :
-   *   Met à jour la carte d'aperçu (`previewCard`) avec type, montant, libellé, catégorie détectée, % d'allocation par défaut (5%)
-   *   et enfant éventuel, ou affiche un message d'erreur si aucun montant n'a pu être extrait.
+ *   Met à jour la carte d'aperçu (`previewCard`) avec type, montant, libellé et catégorie, ou affiche un message si le montant manque.
    */
   const analyzeText = useCallback(
     (text: string) => {
@@ -315,8 +174,18 @@ export function VoiceTransactionModal({
       const detected = selectedVoiceLang !== 'auto' ? selectedVoiceLang : detectLanguage(text);
       // Normalisation vers l'écriture arabe uniquement si langue `'ar'` (sans altérer les montants chiffrés)
       const normalized = detected === 'ar' ? toArabicScript(text) : text;
-      // Extraction NLP en transmettant explicitement le rôle réel (`isParentRole`)
-      const result = parseVoiceInput(normalized, db.categories, childrenList, isParentRole);
+      // La saisie vocale propose uniquement un produit/achat ou une dépense.
+      const result = parseVoiceInput(normalized, db.categories, [], false);
+      if (result.type !== 'purchase' && result.type !== 'expense') {
+        result.type = 'expense';
+        result.title = normalized.trim();
+        result.label = normalized.trim();
+        result.recipientChildId = undefined;
+        result.recipientName = undefined;
+        result.childId = undefined;
+        result.childName = undefined;
+        result.needsChildSelection = false;
+      }
       // Valeur initiale par défaut de l'allocation budgétaire (5%) en cas d'ajout d'une nouvelle catégorie
       if (result && !result.initialAllocationPercent) {
         result.initialAllocationPercent = 5;
@@ -336,87 +205,13 @@ export function VoiceTransactionModal({
         setError('');
       }
     },
-    [selectedVoiceLang, db.categories, childrenList, isParentRole, langue]
+    [selectedVoiceLang, db.categories, langue]
   );
 
-  // Référence toujours à jour vers le traitement d'une transcription reçue depuis les listeners natifs/Web
-  const latestProcessTranscriptRef = useRef<(raw: string) => void>(() => {});
-  latestProcessTranscriptRef.current = (rawTranscript: string) => {
-    if (!activeModalRef.current) return;
-    const detected =
-      selectedVoiceLang !== 'auto' ? selectedVoiceLang : detectLanguage(rawTranscript);
-    const formatted =
-      detected === 'ar' ? toArabicScript(rawTranscript) : rawTranscript;
-    setTranscript(formatted);
-    analyzeText(formatted);
-  };
-
-  /**
-   * MISSION DE LA FONCTION : toggleListening
-   *   Démarre ou interrompt la reconnaissance vocale réelle sur Android, iOS et Web
-   *   via `startRealSpeechRecognition`, avec gestion explicite des permissions, erreurs et nettoyage.
-   */
-  const toggleListening = async () => {
-    if (isListening || startingRef.current) {
-      startingRef.current = false;
-      const ctrl = recognitionCtrlRef.current;
-      recognitionCtrlRef.current = null;
-      setIsListening(false);
-      if (ctrl) {
-        try {
-          ctrl.stop();
-        } catch {}
-      }
-      return;
-    }
-
-    startingRef.current = true;
-    setTranscript('');
-    setParsed(null);
-    setError('');
-    setIsListening(true);
-
-    try {
-      const ctrl = await startRealSpeechRecognition(selectedVoiceLang, langue, {
-        onStart: () => {
-          if (!activeModalRef.current) return;
-          setIsListening(true);
-        },
-        onResult: (rawText) => {
-          latestProcessTranscriptRef.current(rawText);
-        },
-        onEnd: () => {
-          recognitionCtrlRef.current = null;
-          setIsListening(false);
-        },
-        onError: (kind, rawMessage) => {
-          recognitionCtrlRef.current = null;
-          setIsListening(false);
-          const msg = formatSpeechError(kind, rawMessage);
-          if (msg) setError(msg);
-        },
-      });
-
-      if (!activeModalRef.current || !startingRef.current) {
-        // L'utilisateur a annulé ou fermé la modale pendant la demande de permission
-        ctrl?.abort();
-        recognitionCtrlRef.current = null;
-        setIsListening(false);
-        return;
-      }
-
-      if (ctrl) {
-        recognitionCtrlRef.current = ctrl;
-      } else {
-        setIsListening(false);
-      }
-    } catch (e: any) {
-      recognitionCtrlRef.current = null;
-      setIsListening(false);
-      setError(formatSpeechError('unknown', e?.message));
-    } finally {
-      startingRef.current = false;
-    }
+  const closeModal = () => {
+    Keyboard.dismiss();
+    transcriptInputRef.current?.blur();
+    onClose();
   };
 
   /**
@@ -430,9 +225,7 @@ export function VoiceTransactionModal({
 
   /**
    * MISSION DE LA FONCTION : handleConfirm
-   *   Valide le montant (> 0) et l'enfant bénéficiaire éventuel (profil Parent/Admin uniquement pour le type `allocation`),
-   *   puis enregistre définitivement la transaction dans SQLite via `actions.applyVoiceTransaction` (achat, dépense,
-   *   allocation familiale ou don caritatif, avec création automatique de catégorie/enveloppe si besoin).
+   *   Valide le montant (> 0), puis enregistre définitivement le produit ou la dépense dans SQLite via `actions.applyVoiceTransaction`.
    *
    * CE QUI EST AFFICHÉ À L'ÉCRAN :
    *   Active le spinner sur le bouton pendant l'écriture SQLite, affiche une alerte d'erreur en cas d'échec,
@@ -448,18 +241,6 @@ export function VoiceTransactionModal({
           'Veuillez spécifier un montant valide supérieur à 0.',
           'يرجى إدخال مبلغ صحيح أكبر من 0.',
           'Please enter a valid amount greater than 0.'
-        )
-      );
-      return;
-    }
-
-    // Garde-fou 2 : côté Parent/Admin, une allocation exige qu'un enfant bénéficiaire soit sélectionné
-    if (parsed.type === 'allocation' && !parsed.recipientChildId && isParentRole) {
-      setError(
-        tr(
-          'Veuillez sélectionner l’enfant bénéficiaire dans la liste.',
-          'يرجى اختيار الطفل المستفيد من القائمة.',
-          'Please select the recipient child from the list.'
         )
       );
       return;
@@ -492,7 +273,7 @@ export function VoiceTransactionModal({
         )
       );
       if (onSuccess) onSuccess();
-      onClose();
+      closeModal();
     }
   };
 
@@ -502,7 +283,7 @@ export function VoiceTransactionModal({
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={onClose}
+      onRequestClose={closeModal}
     >
       {/* Conteneur clavier sécurisé iOS/Android/Web + direction LTR racine pour éviter double inversion RTL */}
       <KeyboardModalContainer visible={visible} placement="bottom">
@@ -522,21 +303,21 @@ export function VoiceTransactionModal({
               >
                 {t('transaction_vocale')}
               </Text>
-              {/* Sous-titre rappelant les 3 langues vocales supportées (FR / AR / EN) */}
+              {/* Indique que le clavier dicte et que Masrouf analyse ensuite la phrase */}
               <Text
                 style={[styles.subtitle, { textAlign: isRTL ? 'right' : 'left' }]}
               >
                 {tr(
-                  'Parlez en Français, Arabe ou Anglais (FR / AR / EN)',
-                  'تحدث بالفرنسية، العربية أو الإنجليزية (FR / AR / EN)',
-                  'Speak in French, Arabic or English (FR / AR / EN)'
+                  'Le champ est prêt : touchez le micro du clavier pour dicter.',
+                  'الحقل جاهز: اضغط على ميكروفون لوحة المفاتيح للإملاء.',
+                  'The text field is ready: tap your keyboard mic to dictate.'
                 )}
               </Text>
             </View>
 
             {/* Bouton circulaire gris clair fermant la modale */}
             <TouchableOpacity
-              onPress={onClose}
+              onPress={closeModal}
               style={styles.closeBtn}
               activeOpacity={0.7}
             >
@@ -551,12 +332,15 @@ export function VoiceTransactionModal({
             keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
             contentContainerStyle={styles.body}
           >
-            {/* Bannière d'erreur rouge affichée en cas de refus micro, silence, montant manquant ou erreur SQLite */}
+            {/* Bannière d'erreur rouge affichée en cas de phrase vide, montant manquant ou erreur SQLite */}
             {error ? (
               <AlertBanner tone="danger" title={t('erreur')} detail={error} />
             ) : null}
 
-            {/* Sélecteur rapide de langue vocale (Auto, FR, AR, EN) sous forme de 4 pastilles tactiles */}
+            <Text style={[styles.samplesLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
+              {tr('Langue d’analyse (facultatif) :', 'لغة التحليل (اختياري):', 'Analysis language (optional):')}
+            </Text>
+            {/* Ces pastilles guident uniquement l'analyse; le clavier choisit la langue de dictée. */}
             <View style={[styles.langPillRow, { flexDirection: isRTL ? 'row-reverse' : 'row' }]}>
               {/* Pastille 1 : mode automatique calé sur la langue UI + détection NLP du texte */}
               <TouchableOpacity
@@ -568,7 +352,7 @@ export function VoiceTransactionModal({
                   ✨ Auto
                 </Text>
               </TouchableOpacity>
-              {/* Pastille 2 : force la reconnaissance et l'analyse en français (`fr-FR`) */}
+              {/* Pastille 2 : analyse la phrase comme du français */}
               <TouchableOpacity
                 style={[styles.langPill, selectedVoiceLang === 'fr' && styles.langPillActive]}
                 onPress={() => setSelectedVoiceLang('fr')}
@@ -578,7 +362,7 @@ export function VoiceTransactionModal({
                   🇫🇷 Français
                 </Text>
               </TouchableOpacity>
-              {/* Pastille 3 : force l'arabe tunisien (`ar-TN`) et la transcription en alphabet arabe */}
+              {/* Pastille 3 : analyse la phrase comme de l'arabe */}
               <TouchableOpacity
                 style={[styles.langPill, selectedVoiceLang === 'ar' && styles.langPillActive]}
                 onPress={() => setSelectedVoiceLang('ar')}
@@ -588,7 +372,7 @@ export function VoiceTransactionModal({
                   🇹🇳 العربية
                 </Text>
               </TouchableOpacity>
-              {/* Pastille 4 : force l'anglais (`en-US`) */}
+              {/* Pastille 4 : analyse la phrase comme de l'anglais */}
               <TouchableOpacity
                 style={[styles.langPill, selectedVoiceLang === 'en' && styles.langPillActive]}
                 onPress={() => setSelectedVoiceLang('en')}
@@ -598,45 +382,6 @@ export function VoiceTransactionModal({
                   🇬🇧 English
                 </Text>
               </TouchableOpacity>
-            </View>
-
-            {/* Zone microphone centrale : halo circulaire pulsant + bouton micro + texte d'état */}
-            <View style={styles.micContainer}>
-              {/* Halo animé (`pulseAnim` 1 <-> 1.25) : turquoise doux au repos, rouge translucide pendant l'écoute */}
-              <Animated.View
-                style={[
-                  styles.micPulseCircle,
-                  {
-                    transform: [{ scale: pulseAnim }],
-                    backgroundColor: isListening
-                      ? 'rgba(225, 29, 72, 0.2)'
-                      : 'rgba(46, 196, 182, 0.2)',
-                  },
-                ]}
-              />
-
-              {/* Bouton circulaire 72x72 : vert forêt au repos, rouge framboise (`#E11D48`) pendant l'écoute */}
-              <TouchableOpacity
-                style={[
-                  styles.micButton,
-                  isListening && styles.micButtonListening,
-                ]}
-                onPress={toggleListening}
-                activeOpacity={0.8}
-              >
-                <Ionicons
-                  name={isListening ? 'mic' : 'mic-outline'}
-                  size={36}
-                  color={colors.white}
-                />
-              </TouchableOpacity>
-
-              {/* Indication d'état sous le micro : « Écoute en cours... » ou invite à parler */}
-              <Text style={styles.micStatusText}>
-                {isListening
-                  ? t('ecoute_en_cours')
-                  : tr('Appuyez pour parler', 'اضغط للتحدث', 'Tap to speak')}
-              </Text>
             </View>
 
             {/* Carte de transcription reconnue ou saisie au clavier, avec analyse NLP en direct */}
@@ -663,6 +408,7 @@ export function VoiceTransactionModal({
 
               {/* Champ texte multiligne éditable (aligné à droite si interface RTL ou phrase détectée en arabe) */}
               <TextInput
+                ref={transcriptInputRef}
                 style={[
                   styles.transcriptInput,
                   { textAlign: isRTL || parsed?.detectedLanguage === 'ar' ? 'right' : 'left' },
@@ -681,7 +427,7 @@ export function VoiceTransactionModal({
               />
             </View>
 
-            {/* Bandeau horizontal des 10 phrases d'essai prêtes à l'emploi (achats, factures, dons enfants, dons caritatifs) */}
+            {/* Bandeau horizontal des phrases d'essai pour les produits et les dépenses */}
             <View style={styles.samplesSection}>
               <Text style={[styles.samplesLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
                 {tr('Phrases d’essai rapides :', 'جمل تجريبية سريعة :', 'Quick sample phrases:')}
@@ -717,12 +463,12 @@ export function VoiceTransactionModal({
                   </Text>
                 </View>
 
-                {/* 1. Type d'opération modifiable : Achat, Dépense, Don et (pour Parent/Admin) Don enfant */}
+                {/* 1. Type d'opération modifiable : Produit ou Dépense */}
                 <Text style={[styles.previewSectionLabel, { textAlign: isRTL ? 'right' : 'left' }]}>
                   {tr("Type d'opération :", 'نوع العملية :', 'Operation type:')}
                 </Text>
                 <View style={{ flexDirection: isRTL ? 'row-reverse' : 'row', flexWrap: 'wrap', gap: 6, marginBottom: 4 }}>
-                  {/* Bouton type Achat (crée un produit + un achat dans SQLite) */}
+                  {/* Bouton Produit (crée un produit + un achat dans SQLite) */}
                   <TouchableOpacity
                     style={[
                       styles.typeSelectBtn,
@@ -743,7 +489,7 @@ export function VoiceTransactionModal({
                         parsed.type === 'purchase' && styles.typeSelectBtnTextActive,
                       ]}
                     >
-                      {tr('Achat', 'شراء', 'Purchase')}
+                      {tr('Produit', 'منتج', 'Product')}
                     </Text>
                   </TouchableOpacity>
 
@@ -772,67 +518,6 @@ export function VoiceTransactionModal({
                     </Text>
                   </TouchableOpacity>
 
-                  {/* Bouton type Don / Charité */}
-                  <TouchableOpacity
-                    style={[
-                      styles.typeSelectBtn,
-                      { flexDirection: isRTL ? 'row-reverse' : 'row' },
-                      parsed.type === 'donation' && styles.typeSelectBtnActive,
-                    ]}
-                    onPress={() => setParsed((prev) => prev ? { ...prev, type: 'donation' } : null)}
-                    activeOpacity={0.8}
-                  >
-                    <Ionicons
-                      name="heart-outline"
-                      size={14}
-                      color={parsed.type === 'donation' ? colors.white : colors.forest}
-                    />
-                    <Text
-                      style={[
-                        styles.typeSelectBtnText,
-                        parsed.type === 'donation' && styles.typeSelectBtnTextActive,
-                      ]}
-                    >
-                      {tr('Don', 'تبرع', 'Donation')}
-                    </Text>
-                  </TouchableOpacity>
-
-                  {/* Bouton type « Don enfant » visible uniquement pour les comptes Parent/Admin (masqué pour Enfant et Utilisateur standard) */}
-                  {isParentRole && (
-                    <TouchableOpacity
-                      style={[
-                        styles.typeSelectBtn,
-                        { flexDirection: isRTL ? 'row-reverse' : 'row' },
-                        parsed.type === 'allocation' && styles.typeSelectBtnActive,
-                      ]}
-                      onPress={() =>
-                        setParsed((prev) =>
-                          prev
-                            ? {
-                                ...prev,
-                                type: 'allocation',
-                                needsChildSelection: !prev.recipientChildId,
-                              }
-                            : null
-                        )
-                      }
-                      activeOpacity={0.8}
-                    >
-                      <Ionicons
-                        name="gift-outline"
-                        size={14}
-                        color={parsed.type === 'allocation' ? colors.white : colors.forest}
-                      />
-                      <Text
-                        style={[
-                          styles.typeSelectBtnText,
-                          parsed.type === 'allocation' && styles.typeSelectBtnTextActive,
-                        ]}
-                      >
-                        {tr('Don enfant', 'مصروف طفل', 'Child gift')}
-                      </Text>
-                    </TouchableOpacity>
-                  )}
                 </View>
 
                 {/* 2. Montant modifiable en TND (accepte virgule ou point décimal) */}
@@ -1074,82 +759,6 @@ export function VoiceTransactionModal({
                   </View>
                 )}
 
-                {/* 7. Destinataire si allocation d'argent à un enfant (`allocation` : sélection d'enfant pour Parent ; converti en dépense simple côté User/Enfant) */}
-                {parsed.type === 'allocation' && (
-                  <View style={{ marginVertical: 6 }}>
-                    <Text style={[styles.previewFieldLbl, { marginBottom: 6, textAlign: isRTL ? 'right' : 'left' }]}>
-                      {tr('Bénéficiaire (Enfant) :', 'المستفيد (الطفل) :', 'Recipient (Child):')}
-                    </Text>
-
-                    {/* Encadré jaune d'avertissement affiché si plusieurs enfants existent et qu'aucun prénom n'a été reconnu */}
-                    {parsed.needsChildSelection && (
-                      <View style={styles.childPromptBox}>
-                        <Text style={[styles.childPromptText, { textAlign: isRTL ? 'right' : 'left' }]}>
-                          {tr(
-                            "⚠️ Plusieurs enfants détectés : veuillez sélectionner l'enfant ci-dessous.",
-                            '⚠️ تم العثور على عدة أطفال: يرجى اختيار الطفل أدناه.',
-                            '⚠️ Multiple children detected: please select the child below.'
-                          )}
-                        </Text>
-                      </View>
-                    )}
-
-                    {/* Ruban horizontal des puces enfants du foyer (`childrenList`) */}
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={{
-                        flexDirection: isRTL ? 'row-reverse' : 'row',
-                        gap: 8,
-                        paddingVertical: 4,
-                      }}
-                    >
-                      {childrenList.map((ch) => {
-                        const isSelected = (parsed.recipientChildId || parsed.childId) === ch.id;
-                        return (
-                          <TouchableOpacity
-                            key={ch.id}
-                            style={[
-                              styles.childChip,
-                              { flexDirection: isRTL ? 'row-reverse' : 'row' },
-                              isSelected && styles.childChipActive,
-                            ]}
-                            onPress={() =>
-                              setParsed((prev) =>
-                                prev
-                                  ? {
-                                      ...prev,
-                                      recipientChildId: ch.id,
-                                      childId: ch.id,
-                                      childName: ch.name,
-                                      needsChildSelection: false,
-                                    }
-                                  : null
-                              )
-                            }
-                            activeOpacity={0.8}
-                          >
-                            <Ionicons
-                              name="person"
-                              size={14}
-                              color={isSelected ? colors.white : colors.forest}
-                            />
-                            <Text
-                              style={[
-                                styles.childChipText,
-                                isSelected && styles.childChipTextActive,
-                              ]}
-                            >
-                              {ch.name}
-                            </Text>
-                          </TouchableOpacity>
-                        );
-                      })}
-                    </ScrollView>
-                  </View>
-                )}
-
                 {/* Bouton principal de validation finale : déclenche `handleConfirm` et l'écriture SQLite */}
                 <View style={{ marginTop: 12 }}>
                   <Button
@@ -1218,44 +827,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 14,
     paddingBottom: 20,
-  },
-  // Conteneur centrant le halo animé, le bouton microphone et le texte de statut
-  micContainer: {
-    alignItems: 'center',
-    marginVertical: 14,
-  },
-  // Cercle translucide animé (90x90) pulsant derrière le bouton micro
-  micPulseCircle: {
-    position: 'absolute',
-    width: 90,
-    height: 90,
-    borderRadius: 45,
-  },
-  // Bouton microphone circulaire (72x72) vert forêt au repos avec ombre portée
-  micButton: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: colors.forest,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: colors.forest,
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  // État actif pendant l'écoute : bouton microphone rouge framboise (#E11D48)
-  micButtonListening: {
-    backgroundColor: '#E11D48',
-    shadowColor: '#E11D48',
-  },
-  // Libellé de statut sous le bouton microphone (« Appuyez pour parler » / « Écoute en cours... »)
-  micStatusText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.forest,
-    marginTop: 10,
   },
   // Carte gris très clair encadrant la transcription vocale éditable
   transcriptCard: {
@@ -1387,7 +958,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     marginBottom: 4,
   },
-  // Bouton de choix de type (Achat / Dépense / Don enfant) à l'état inactif
+  // Bouton de choix de type (Produit / Dépense) à l'état inactif
   typeSelectBtn: {
     flex: 1,
     flexDirection: 'row',
@@ -1456,50 +1027,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: colors.forest,
   },
-  // Encadré d'alerte jaune invitant le parent à choisir un enfant parmi la liste
-  childPromptBox: {
-    backgroundColor: '#FEF3C7',
-    padding: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: '#FCD34D',
-    marginBottom: 6,
-  },
-  // Texte brun foncé de l'avertissement de sélection d'enfant
-  childPromptText: {
-    fontSize: 11,
-    color: '#92400E',
-    fontWeight: '600',
-  },
-  // Puce tactile représentant un enfant du foyer (état inactif)
-  childChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: '#F1F5F9',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-  },
-  // Puce enfant sélectionnée : fond vert forêt plein
-  childChipActive: {
-    backgroundColor: colors.forest,
-    borderColor: colors.forest,
-  },
-  // Nom de l'enfant sur puce inactive
-  childChipText: {
-    fontSize: 12,
-    color: colors.forest,
-    fontWeight: '600',
-  },
-  // Nom de l'enfant en blanc gras sur puce sélectionnée
-  childChipTextActive: {
-    color: colors.white,
-    fontWeight: '700',
-  },
-  // Rangée centrée des 4 pastilles de langue vocale (Auto, FR, AR, EN)
+  // Rangée centrée des 4 indices de langue d'analyse (Auto, FR, AR, EN)
   langPillRow: {
     flexDirection: 'row',
     gap: 6,
@@ -1507,7 +1035,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     flexWrap: 'wrap',
   },
-  // Pastille individuelle de sélection de langue vocale (état inactif)
+  // Pastille individuelle de langue d'analyse (état inactif)
   langPill: {
     paddingHorizontal: 10,
     paddingVertical: 5,
@@ -1516,7 +1044,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
   },
-  // Pastille de langue vocale active : fond vert forêt plein
+  // Pastille de langue d'analyse active : fond vert forêt plein
   langPillActive: {
     backgroundColor: colors.forest,
     borderColor: colors.forest,
